@@ -46,7 +46,7 @@ const { chromium } = require('/opt/npm-tools/node_modules/playwright');
   await page.waitForTimeout(200);
   await page.fill('#workStart', '09:00');
   await page.fill('#workEnd', '18:00');
-  await page.click('button:has-text("Save work hours")');
+  await page.click('button:has-text("Save hours")');
   await page.waitForTimeout(200);
   await page.click('button:has-text("Generate Tomorrow")');
   await page.waitForTimeout(400);
