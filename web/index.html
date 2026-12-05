@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
+<title>Daily Planner</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1f232c; --border:#2a2f3a;
+    --text:#eef0f3; --muted:#9aa3b2; --accent:#5b8cff; --accent2:#3f6de0;
+    --good:#34c38f; --warn:#f0a93b; --bad:#e85d5d; --radius:14px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-tap-highlight-color:transparent;
+    padding-bottom:84px;
+  }
+  header{
+    position:sticky; top:0; z-index:10;
+    background:rgba(15,17,21,.92); backdrop-filter:blur(8px);
+    padding:14px 16px 10px; border-bottom:1px solid var(--border);
+  }
+  header h1{font-size:18px; margin:0 0 2px;}
+  header .sub{font-size:12px; color:var(--muted);}
+  #connState{font-size:11px; padding:2px 8px; border-radius:20px; display:inline-block; margin-top:4px;}
+  #connState.ok{background:#16342780; color:var(--good);}
+  #connState.bad{background:#3a1f1f; color:var(--bad);}
+  main{padding:14px 16px 20px; max-width:560px; margin:0 auto;}
+  .card{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    padding:14px; margin-bottom:12px;
+  }
+  .card h2{font-size:14px; margin:0 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  input[type=text], input[type=number], input[type=time], select, textarea{
+    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:10px; padding:10px 12px; font-size:15px; margin-bottom:8px;
+  }
+  textarea{resize:vertical; min-height:40px;}
+  label{font-size:12px; color:var(--muted); display:block; margin-bottom:4px;}
+  .row{display:flex; gap:8px;}
+  .row > *{flex:1;}
+  button{
+    border:none; border-radius:10px; padding:11px 14px; font-size:14px; font-weight:600;
+    cursor:pointer; color:#fff; background:var(--accent);
+  }
+  button:active{background:var(--accent2);}
+  button.secondary{background:var(--panel2); color:var(--text); border:1px solid var(--border);}
+  button.full{width:100%;}
+  button.danger{background:transparent; color:var(--bad); padding:6px 8px; font-weight:500;}
+  .item{
+    display:flex; align-items:flex-start; gap:10px; padding:10px 0;
+    border-bottom:1px solid var(--border);
+  }
+  .item:last-child{border-bottom:none;}
+  .badge{
+    font-size:10px; padding:2px 7px; border-radius:20px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.03em; white-space:nowrap;
+  }
+  .b-task{background:#2a3550; color:#8fb4ff;}
+  .b-meeting{background:#3a2a50; color:#c99bff;}
+  .b-followup{background:#503a2a; color:#ffb978;}
+  .item .meta{flex:1; min-width:0;}
+  .item .meta .t{font-size:15px; word-break:break-word;}
+  .item .meta .d{font-size:12px; color:var(--muted); margin-top:2px;}
+  .chk{
+    width:26px; height:26px; border-radius:50%; border:2px solid var(--border);
+    flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:14px;
+  }
+  .chk.done{background:var(--good); border-color:var(--good); color:#06281d;}
+  .chk.not_done{background:var(--bad); border-color:var(--bad); color:#330a0a;}
+  .b-calendar{background:#333; color:#bbb;}
+  .slot-time{font-size:13px; font-weight:700; color:var(--accent); width:56px; flex-shrink:0; padding-top:2px;}
+  .empty{color:var(--muted); font-size:13px; text-align:center; padding:18px 0;}
+  nav{
+    position:fixed; bottom:0; left:0; right:0; z-index:20;
+    background:rgba(23,26,33,.96); backdrop-filter:blur(10px);
+    border-top:1px solid var(--border);
+    display:flex; padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+  }
+  nav button{
+    flex:1; background:transparent; color:var(--muted); font-size:11px; font-weight:600;
+    display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 2px;
+  }
+  nav button.active{color:var(--accent);}
+  nav .ic{font-size:18px;}
+  .tag-row{display:flex; gap:6px; margin-bottom:8px;}
+  .tag-row button{flex:1; background:var(--panel2); color:var(--muted); border:1px solid var(--border); padding:8px; font-size:13px;}
+  .tag-row button.sel{background:var(--accent); color:#fff; border-color:var(--accent);}
+  .bar{height:6px; border-radius:4px; background:var(--panel2); margin-top:6px; overflow:hidden;}
+  .bar-fill{height:100%; background:var(--good);}
+  .hist-day{padding:10px 0; border-bottom:1px solid var(--border);}
+  .hist-day:last-child{border-bottom:none;}
+  .hist-date{font-size:13px; font-weight:700;}
+  .hidden{display:none !important;}
+  .fab-add{display:flex; gap:8px; margin-top:6px;}
+  .install-tip{font-size:12px; color:var(--muted); line-height:1.5;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Daily Planner</h1>
+  <div class="sub" id="headerSub">—</div>
+  <div id="connState" class="bad">connecting…</div>
+</header>
+
+<main>
+
+  <section id="tab-inbox">
+    <div class="card">
+      <h2>Add to Inbox</h2>
+      <div class="tag-row" id="typeRow">
+        <button data-type="task" class="sel">Task</button>
+        <button data-type="meeting">Meeting</button>
+        <button data-type="followup">Follow-up</button>
+      </div>
+      <input type="text" id="newText" placeholder="What is it?">
+      <div class="row">
+        <div><label>Duration (min)</label><input type="number" id="newDur" value="30" min="5" step="5"></div>
+        <div>
+          <label>Priority</label>
+          <select id="newPri">
+            <option value="2">Normal</option>
+            <option value="1">High</option>
+            <option value="3">Low</option>
+          </select>
+        </div>
+      </div>
+      <button class="full" onclick="addInboxItem()">Add</button>
+    </div>
+    <div class="card">
+      <h2>Inbox (unscheduled)</h2>
+      <div id="inboxList"></div>
+    </div>
+  </section>
+
+  <section id="tab-plan" class="hidden">
+    <div class="card">
+      <h2>Work Window</h2>
+      <div class="row">
+        <div><label>Start</label><input type="time" id="workStart" value="09:00"></div>
+        <div><label>End</label><input type="time" id="workEnd" value="18:00"></div>
+      </div>
+      <div class="row">
+        <div><label>Lunch start</label><input type="time" id="lunchStart" value="13:00"></div>
+        <div><label>Lunch (min)</label><input type="number" id="lunchDur" value="45" min="0" step="5"></div>
+      </div>
+      <button class="full secondary" onclick="saveWorkHours()">Save work hours</button>
+    </div>
+    <div class="card">
+      <button class="full" onclick="generatePlan()">Generate Tomorrow's Plan (8 PM run)</button>
+    </div>
+    <div class="card">
+      <h2 id="planHeading">Tomorrow's Schedule (edit freely)</h2>
+      <div id="planList"></div>
+      <div class="fab-add">
+        <button class="secondary full" onclick="addManualSlot('plan')">+ Add empty slot</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-today" class="hidden">
+    <div class="card">
+      <h2>Today's Schedule</h2>
+      <div id="todayList"></div>
+    </div>
+    <div class="card">
+      <button class="full" onclick="closeOutDay()">Close out day &amp; roll over unfinished</button>
+      <p class="install-tip">Tap when you're done for the day. Anything not marked done moves back to your Inbox for tonight's plan.</p>
+    </div>
+  </section>
+
+  <section id="tab-history" class="hidden">
+    <div class="card">
+      <h2>Last 14 days</h2>
+      <div id="historyList"></div>
+    </div>
+    <div class="card">
+      <h2>Engine connection</h2>
+      <p class="install-tip" id="apiInfo"></p>
+    </div>
+  </section>
+
+</main>
+
+<nav>
+  <button data-tab="inbox" class="active" onclick="showTab('inbox')"><span class="ic">📥</span>Inbox</button>
+  <button data-tab="plan" onclick="showTab('plan')"><span class="ic">🗓️</span>Plan</button>
+  <button data-tab="today" onclick="showTab('today')"><span class="ic">✅</span>Today</button>
+  <button data-tab="history" onclick="showTab('history')"><span class="ic">📊</span>History</button>
+</nav>
+
+<script>
+/* ---------- config ---------- */
+const API_BASE = (new URLSearchParams(location.search).get('api'))
+  || (['localhost', '127.0.0.1'].includes(location.hostname) ? 'http://localhost:4100' : ''); // '' = same origin (production: API served alongside the UI)
+const IDS_KEY = 'daily_planner_ids_v1';
+
+/* ---------- tiny API client ---------- */
+async function api(method, path, body) {
+  const res = await fetch(API_BASE + path, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+  return data;
+}
+
+let ids = null; // { orgId, userId }
+let currentUser = null;
+
+async function bootstrap() {
+  const saved = localStorage.getItem(IDS_KEY);
+  if (saved) {
+    ids = JSON.parse(saved);
+    try {
+      currentUser = await api('GET', `/orgs/${ids.orgId}/users`).then(list => list.find(u => u.id === ids.userId));
+      if (currentUser) return setConn(true);
+    } catch (e) { /* fall through to re-create */ }
+  }
+  const org = await api('POST', '/orgs', { name: 'Personal' });
+  const user = await api('POST', `/orgs/${org.id}/users`, { name: 'Me' });
+  ids = { orgId: org.id, userId: user.id };
+  currentUser = user;
+  localStorage.setItem(IDS_KEY, JSON.stringify(ids));
+  setConn(true);
+}
+
+function setConn(ok) {
+  const el = document.getElementById('connState');
+  el.className = ok ? 'ok' : 'bad';
+  el.textContent = ok ? `connected · engine @ ${API_BASE}` : `cannot reach engine @ ${API_BASE}`;
+  document.getElementById('apiInfo').textContent =
+    `This app talks to the Daily Task Engine at ${API_BASE}. If that's unreachable (e.g. the backend isn't running, or isn't deployed anywhere permanent yet), nothing here will load.`;
+}
+
+/* ---------- date helpers ---------- */
+function todayStr(d = new Date()) { return d.toISOString().slice(0, 10); }
+function tomorrowStr() { const d = new Date(); d.setDate(d.getDate() + 1); return todayStr(d); }
+function fmtDateNice(s) {
+  const d = new Date(s + 'T00:00:00');
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------- header ---------- */
+function refreshHeader() {
+  document.getElementById('headerSub').textContent =
+    'Today: ' + fmtDateNice(todayStr()) + '  ·  ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  ['inbox', 'plan', 'today', 'history'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+  });
+  document.querySelectorAll('nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === name);
+  });
+  if (name === 'plan') { loadWorkHoursIntoForm(); renderPlan(); }
+  if (name === 'today') renderToday();
+  if (name === 'history') renderHistory();
+}
+
+/* ---------- inbox ---------- */
+let selectedType = 'task';
+document.getElementById('typeRow').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  selectedType = b.dataset.type;
+  document.querySelectorAll('#typeRow button').forEach(x => x.classList.toggle('sel', x === b));
+});
+
+async function addInboxItem() {
+  const text = document.getElementById('newText').value.trim();
+  if (!text) return;
+  const dur = Math.max(5, parseInt(document.getElementById('newDur').value || '30', 10));
+  const pri = parseInt(document.getElementById('newPri').value, 10);
+  await api('POST', `/users/${ids.userId}/inbox`, { text, type: selectedType, duration_min: dur, priority: pri });
+  document.getElementById('newText').value = '';
+  renderInbox();
+}
+
+async function removeInboxItem(id) {
+  await api('DELETE', `/inbox/${id}`);
+  renderInbox();
+}
+
+async function renderInbox() {
+  const el = document.getElementById('inboxList');
+  const items = await api('GET', `/users/${ids.userId}/inbox`);
+  if (!items.length) { el.innerHTML = '<div class="empty">Inbox is empty. Add tasks, meetings or follow-ups as they come up.</div>'; return; }
+  el.innerHTML = items.map(i => `
+    <div class="item">
+      <span class="badge b-${i.type}">${i.type === 'followup' ? 'follow-up' : i.type}</span>
+      <div class="meta">
+        <div class="t">${escapeHtml(i.text)}</div>
+        <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.source === 'rollover' ? ' · rolled over' : ''}</div>
+      </div>
+      <button class="danger" onclick="removeInboxItem(${i.id})">✕</button>
+    </div>
+  `).join('');
+}
+
+/* ---------- plan: work hours ---------- */
+function loadWorkHoursIntoForm() {
+  if (!currentUser) return;
+  document.getElementById('workStart').value = currentUser.work_start;
+  document.getElementById('workEnd').value = currentUser.work_end;
+  document.getElementById('lunchStart').value = currentUser.lunch_start;
+  document.getElementById('lunchDur').value = currentUser.lunch_dur_min;
+}
+async function saveWorkHours() {
+  currentUser = await api('PATCH', `/users/${ids.userId}`, {
+    work_start: document.getElementById('workStart').value,
+    work_end: document.getElementById('workEnd').value,
+    lunch_start: document.getElementById('lunchStart').value,
+    lunch_dur_min: parseInt(document.getElementById('lunchDur').value || '45', 10)
+  });
+}
+
+/* ---------- plan generation ---------- */
+async function generatePlan() {
+  await saveWorkHours();
+  const date = tomorrowStr();
+  await api('POST', `/users/${ids.userId}/plans/generate`, { plan_date: date });
+  await renderInbox();
+  renderPlan();
+  showTab('plan');
+}
+
+async function addManualSlot() {
+  const date = tomorrowStr();
+  await api('POST', `/users/${ids.userId}/plans/${date}/slots`, { text: 'New item', type: 'task', start_time: currentUser.work_start });
+  renderPlan();
+}
+
+async function renderPlan() {
+  const date = tomorrowStr();
+  document.getElementById('planHeading').textContent = `Plan for ${fmtDateNice(date)}`;
+  const el = document.getElementById('planList');
+  let plan;
+  try { plan = await api('GET', `/users/${ids.userId}/plans/${date}`); }
+  catch (e) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
+  if (!plan.slots.length) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
+  el.innerHTML = plan.slots.map(s => `
+    <div class="item">
+      <input type="time" class="slot-time" style="width:66px;background:transparent;border:none;color:var(--accent);font-weight:700;padding:0;"
+        value="${s.start_time}" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'start_time',this.value)">
+      <div class="meta">
+        <input type="text" value="${escapeHtml(s.text)}" style="margin-bottom:4px;" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'text',this.value)">
+        <div class="d">
+          <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
+          ends ${s.end_time}
+        </div>
+      </div>
+      ${s.origin === 'calendar' ? '' : `<button class="danger" onclick="removeSlot(${s.id})">✕</button>`}
+    </div>
+  `).join('');
+}
+
+async function updateSlot(id, field, value) {
+  await api('PATCH', `/slots/${id}`, { [field]: value });
+}
+async function removeSlot(id) {
+  await api('DELETE', `/slots/${id}`);
+  renderPlan();
+}
+
+/* ---------- today ---------- */
+async function renderToday() {
+  const date = todayStr();
+  const el = document.getElementById('todayList');
+  let plan;
+  try { plan = await api('GET', `/users/${ids.userId}/plans/${date}`); }
+  catch (e) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
+  if (!plan.slots.length) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
+  el.innerHTML = plan.slots.map(s => `
+    <div class="item">
+      <div class="slot-time">${s.start_time}</div>
+      <div class="meta">
+        <div class="t">${escapeHtml(s.text)}</div>
+        <div class="d"><span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span> &nbsp;${s.start_time}–${s.end_time}</div>
+      </div>
+      ${s.origin === 'calendar'
+        ? ''
+        : `<div class="chk ${s.status === 'done' ? 'done' : s.status === 'not_done' ? 'not_done' : ''}" onclick="cycleStatus(${s.id},'${s.status}')">
+             ${s.status === 'done' ? '✓' : s.status === 'not_done' ? '✕' : ''}
+           </div>`}
+    </div>
+  `).join('');
+}
+async function cycleStatus(id, current) {
+  const next = current === 'scheduled' ? 'done' : current === 'done' ? 'not_done' : 'scheduled';
+  await api('PATCH', `/slots/${id}`, { status: next });
+  renderToday();
+}
+
+async function closeOutDay() {
+  const date = todayStr();
+  try {
+    const result = await api('POST', `/users/${ids.userId}/plans/${date}/close`, {});
+    await renderInbox();
+    await renderHistory();
+    alert(`Day closed: ${result.doneCount} done, ${result.notDoneCount} rolled into Inbox for tonight's plan.`);
+    showTab('inbox');
+  } catch (e) {
+    alert('No plan to close out for today.');
+  }
+}
+
+/* ---------- history ---------- */
+async function renderHistory() {
+  const el = document.getElementById('historyList');
+  const hist = await api('GET', `/users/${ids.userId}/history`);
+  if (!hist.length) { el.innerHTML = '<div class="empty">No history yet — close out a day to start tracking.</div>'; return; }
+  el.innerHTML = hist.slice(0, 14).map(h => {
+    const pct = h.planned_count ? Math.round(100 * h.done_count / h.planned_count) : 0;
+    return `
+    <div class="hist-day">
+      <div class="hist-date">${fmtDateNice(h.plan_date)} &nbsp; <span style="color:var(--muted);font-weight:400;font-size:12px;">${h.done_count}/${h.planned_count} done</span></div>
+      <div class="bar"><div class="bar-fill" style="width:${pct}%"></div></div>
+    </div>`;
+  }).join('');
+}
+
+/* ---------- init ---------- */
+refreshHeader();
+setInterval(refreshHeader, 30000);
+bootstrap()
+  .then(() => { renderInbox(); })
+  .catch(err => { setConn(false); console.error(err); });
+</script>
+</body>
+</html>

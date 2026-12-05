@@ -1,0 +1,19 @@
+# Render "Blueprint" — lets you deploy everything (the web service + a
+# persistent disk for your data) in one go from the Render dashboard via
+# "New +" -> "Blueprint", instead of configuring each setting by hand.
+services:
+  - type: web
+    name: daily-task-engine
+    runtime: node
+    plan: starter          # smallest paid tier; required for the disk below
+    buildCommand: npm install --omit=dev
+    startCommand: node src/server.js
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: PORT
+        value: 4100
+    disk:
+      name: daily-engine-data
+      mountPath: /var/data
+      sizeGB: 1
