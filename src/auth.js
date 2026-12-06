@@ -57,14 +57,18 @@ function sendEmail({ to, subject, html }) {
           if (res.statusCode >= 200 && res.statusCode < 300) {
             resolve({ sent: true });
           } else {
-            console.error(`[email:FAILED] ${res.statusCode} ${data}`);
+            // Log the full email (link included) even on failure — e.g. Resend's
+            // shared resend.dev address 403s unless "to" exactly matches the
+            // Resend account's own email. Without this, a failed send leaves no
+            // way at all to recover the link short of direct DB access.
+            console.error(`\n[email:FAILED — ${res.statusCode}] to=${to} subject="${subject}"\n${data}\n${html}\n`);
             resolve({ sent: false, reason: `Resend returned ${res.statusCode}` });
           }
         });
       }
     );
     req.on('error', (e) => {
-      console.error('[email:FAILED]', e.message);
+      console.error(`\n[email:FAILED — network error: ${e.message}] to=${to} subject="${subject}"\n${html}\n`);
       resolve({ sent: false, reason: e.message });
     });
     req.write(payload);
