@@ -167,6 +167,19 @@
   .msg-box.info{background:var(--accent-soft); color:var(--accent2);}
   .msg-box.error{background:var(--bad-soft); color:var(--bad);}
   .search-result{font-size:11px; color:var(--muted); font-weight:600;}
+  #toastWrap{position:fixed; left:0; right:0; bottom:0; z-index:40; display:flex; flex-direction:column; align-items:center; gap:8px; padding:0 14px calc(90px + env(safe-area-inset-bottom)); pointer-events:none;}
+  .toast{
+    pointer-events:auto; max-width:420px; width:100%; background:#1c2026; color:#fff;
+    border-radius:12px; padding:12px 14px; font-size:13.5px; box-shadow:0 6px 24px rgba(16,20,30,.25);
+    display:flex; align-items:center; gap:10px; animation:toastIn .18s ease-out;
+  }
+  .toast.good{background:#16463a;}
+  .toast span.msg{flex:1; line-height:1.4;}
+  .toast button{background:rgba(255,255,255,.14); color:#fff; padding:7px 11px; font-size:12.5px; border-radius:8px; flex-shrink:0;}
+  .toast button.dismiss{background:transparent; padding:7px 4px; color:rgba(255,255,255,.6);}
+  @keyframes toastIn{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);}}
+  .flash-highlight{animation:flashHl 1.4s ease-out;}
+  @keyframes flashHl{0%{background:var(--accent-soft);} 100%{background:transparent;}}
 </style>
 </head>
 <body>
@@ -346,6 +359,7 @@
   <button data-tab="history" onclick="showTab('history')"><span class="ic">📊</span>History</button>
   <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>Settings</button>
 </nav>
+<div id="toastWrap"></div>
 </div>
 
 <script>
@@ -493,6 +507,39 @@ function fmtTime12(hhmm) {
 function minutesNow() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
 function timeToMinLocal(t) { const [h, m] = t.split(':').map(Number); return h * 60 + m; }
 
+/* ---------- toast (confirmations) ---------- */
+function showToast(message, opts = {}) {
+  const wrap = document.getElementById('toastWrap');
+  const el = document.createElement('div');
+  el.className = 'toast' + (opts.good ? ' good' : '');
+  const msg = document.createElement('span');
+  msg.className = 'msg';
+  msg.textContent = message;
+  el.appendChild(msg);
+  if (opts.actionLabel && opts.onAction) {
+    const actionBtn = document.createElement('button');
+    actionBtn.textContent = opts.actionLabel;
+    actionBtn.onclick = () => { opts.onAction(); el.remove(); };
+    el.appendChild(actionBtn);
+  }
+  const dismissBtn = document.createElement('button');
+  dismissBtn.className = 'dismiss';
+  dismissBtn.setAttribute('aria-label', 'Dismiss');
+  dismissBtn.textContent = '✕';
+  dismissBtn.onclick = () => el.remove();
+  el.appendChild(dismissBtn);
+  wrap.appendChild(el);
+  const timer = setTimeout(() => el.remove(), opts.duration || 5000);
+  el.addEventListener('mouseenter', () => clearTimeout(timer));
+}
+function scrollToAndFlash(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash-highlight');
+  setTimeout(() => el.classList.remove('flash-highlight'), 1500);
+}
+
 /* ---------- header ---------- */
 function refreshHeader() {
   document.getElementById('headerSub').textContent =
@@ -551,7 +598,7 @@ async function addInboxItem() {
   if (from && to) duration_min = Math.max(5, timeToMinLocal(to) - timeToMinLocal(from));
   const pri = parseInt(document.getElementById('newPri').value, 10);
   const recurring = document.getElementById('newRecurring').checked ? 1 : 0;
-  await api('POST', `/users/${currentUser.id}/inbox`, {
+  const result = await api('POST', `/users/${currentUser.id}/inbox`, {
     text, type: selectedType, duration_min, priority: pri,
     scheduled_for: date, preferred_time: from, recurring
   });
@@ -560,6 +607,22 @@ async function addInboxItem() {
   document.getElementById('newTo').value = '';
   document.getElementById('newRecurring').checked = false;
   renderInbox();
+
+  if (result.placedSlot) {
+    const when = `${fmtDateNice(date)} at ${fmtTime12(result.placedSlot.start_time)}`;
+    showToast(`Task added — placed on ${when}.`, {
+      good: true, actionLabel: 'View in Plan',
+      onAction: () => { planDate = date; showTab('plan'); }
+    });
+  } else if (date) {
+    showToast(`Task added — no free slot on ${fmtDateNice(date)} yet, so it's waiting below and will be placed automatically.`, {
+      good: true, actionLabel: 'View', onAction: () => scrollToAndFlash('backlogCard')
+    });
+  } else {
+    showToast(`Task added to your Waiting list below.`, {
+      good: true, actionLabel: 'View', onAction: () => scrollToAndFlash('backlogCard')
+    });
+  }
 }
 
 async function removeInboxItem(id) {
@@ -695,25 +758,39 @@ function loadSettingsIntoForm() {
   document.getElementById('quietEnd').value = currentUser.quiet_end || '07:00';
   document.getElementById('notifySound').value = currentUser.notify_sound || 'chime';
 }
-async function saveWorkHours() {
-  currentUser = await api('PATCH', `/users/${currentUser.id}`, {
-    work_start: document.getElementById('workStart').value,
-    work_end: document.getElementById('workEnd').value,
-    lunch_start: document.getElementById('lunchStart').value,
-    lunch_dur_min: parseInt(document.getElementById('lunchDur').value || '45', 10)
-  });
-}
-async function saveNotifySettings() {
-  currentUser = await api('PATCH', `/users/${currentUser.id}`, {
-    notify_email: document.getElementById('notifyEmail').checked ? 1 : 0,
-    reminder_lead_min: parseInt(document.getElementById('reminderLead').value, 10),
-    quiet_start: document.getElementById('quietStart').value,
-    quiet_end: document.getElementById('quietEnd').value,
-    notify_sound: document.getElementById('notifySound').value
-  });
+function persistSessionUser() {
   const saved = JSON.parse(localStorage.getItem(SESSION_KEY));
   saved.user = currentUser;
   localStorage.setItem(SESSION_KEY, JSON.stringify(saved));
+}
+async function saveWorkHours() {
+  try {
+    currentUser = await api('PATCH', `/users/${currentUser.id}`, {
+      work_start: document.getElementById('workStart').value,
+      work_end: document.getElementById('workEnd').value,
+      lunch_start: document.getElementById('lunchStart').value,
+      lunch_dur_min: parseInt(document.getElementById('lunchDur').value || '45', 10)
+    });
+    persistSessionUser();
+    showToast('Work hours saved ✓', { good: true, duration: 3000 });
+  } catch (e) {
+    showToast('Could not save: ' + e.message, { duration: 6000 });
+  }
+}
+async function saveNotifySettings() {
+  try {
+    currentUser = await api('PATCH', `/users/${currentUser.id}`, {
+      notify_email: document.getElementById('notifyEmail').checked ? 1 : 0,
+      reminder_lead_min: parseInt(document.getElementById('reminderLead').value, 10),
+      quiet_start: document.getElementById('quietStart').value,
+      quiet_end: document.getElementById('quietEnd').value,
+      notify_sound: document.getElementById('notifySound').value
+    });
+    persistSessionUser();
+    showToast('Reminder settings saved ✓', { good: true, duration: 3000 });
+  } catch (e) {
+    showToast('Could not save: ' + e.message, { duration: 6000 });
+  }
 }
 
 /* ---------- push notifications ---------- */
@@ -735,6 +812,8 @@ async function onNotifyPushToggle() {
   const on = document.getElementById('notifyPush').checked;
   if (!on) {
     currentUser = await api('PATCH', `/users/${currentUser.id}`, { notify_push: 0 });
+    persistSessionUser();
+    showToast('Push notifications turned off ✓', { good: true, duration: 3000 });
     return;
   }
   try {
@@ -748,9 +827,11 @@ async function onNotifyPushToggle() {
     const json = sub.toJSON();
     await api('POST', `/users/${currentUser.id}/push-subscriptions`, { endpoint: json.endpoint, keys: json.keys });
     currentUser = await api('PATCH', `/users/${currentUser.id}`, { notify_push: 1 });
+    persistSessionUser();
+    showToast('Push notifications saved & enabled ✓', { good: true, duration: 3000 });
   } catch (e) {
     document.getElementById('notifyPush').checked = false;
-    alert('Could not enable push: ' + e.message);
+    showToast('Could not enable push: ' + e.message, { duration: 6000 });
   }
 }
 async function sendTestPush() {
@@ -767,6 +848,7 @@ function shiftPlanDate(n) { planDate = addDaysToStr(planDate, n); renderPlan(); 
 async function addManualSlot() {
   await api('POST', `/users/${currentUser.id}/plans/${planDate}/slots`, { text: 'New item', type: 'task', start_time: currentUser.work_start });
   renderPlan();
+  showToast('Item added to this day — edit it below to set the details.', { good: true, duration: 3500 });
 }
 
 let editingSlotId = null;
