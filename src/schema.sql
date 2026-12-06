@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS inbox_items (
   priority INTEGER NOT NULL DEFAULT 2, -- 1 high, 2 normal, 3 low
   source TEXT NOT NULL DEFAULT 'manual', -- manual | voice | calendar_sync | rollover
   planned_for TEXT,          -- NULL = still in backlog; else the plan_date it was consumed into
+  scheduled_for TEXT,        -- NULL = general backlog, swept into the very next plan generated;
+                             -- a date = stays invisible to plan generation until that date
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

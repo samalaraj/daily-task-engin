@@ -104,12 +104,12 @@ route('POST', '/users/:userId/inbox', async (req, res, p, body) => {
   const userId = Number(p.userId);
   const user = one('SELECT * FROM users WHERE id = ?', [userId]);
   if (!user) return send(res, 404, { error: 'user not found' });
-  const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual' } = body;
+  const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual', scheduled_for = null } = body;
   if (!text) return send(res, 400, { error: 'text required' });
   const info = run(
-    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [user.org_id, userId, text, type, duration_min, priority, source]
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user.org_id, userId, text, type, duration_min, priority, source, scheduled_for || null]
   );
   send(res, 201, one('SELECT * FROM inbox_items WHERE id = ?', [Number(info.lastInsertRowid)]));
 });
@@ -121,6 +121,20 @@ route('GET', '/users/:userId/inbox', async (req, res, p) => {
     ? 'SELECT * FROM inbox_items WHERE user_id = ? ORDER BY priority, created_at'
     : 'SELECT * FROM inbox_items WHERE user_id = ? AND planned_for IS NULL ORDER BY priority, created_at';
   send(res, 200, all(sql, [Number(p.userId)]));
+});
+
+route('PATCH', '/inbox/:id', async (req, res, p, body) => {
+  const id = Number(p.id);
+  const fields = ['text', 'type', 'duration_min', 'priority', 'scheduled_for'];
+  const updates = []; const vals = [];
+  for (const f of fields) {
+    if (Object.prototype.hasOwnProperty.call(body, f)) { updates.push(`${f} = ?`); vals.push(body[f] === '' ? null : body[f]); }
+  }
+  if (updates.length) {
+    vals.push(id);
+    run(`UPDATE inbox_items SET ${updates.join(', ')} WHERE id = ?`, vals);
+  }
+  send(res, 200, one('SELECT * FROM inbox_items WHERE id = ?', [id]));
 });
 
 route('DELETE', '/inbox/:id', async (req, res, p) => {
@@ -151,10 +165,14 @@ route('POST', '/users/:userId/plans/generate', async (req, res, p, body) => {
 
   // Backlog items not yet consumed, plus items already consumed into THIS
   // same date (so re-generating the same evening's plan is safe and doesn't
-  // drop items already placed into it).
+  // drop items already placed into it). Items with a future scheduled_for
+  // date stay invisible to generation until that date arrives.
   const inboxItems = all(
-    'SELECT * FROM inbox_items WHERE user_id = ? AND (planned_for IS NULL OR planned_for = ?)',
-    [userId, plan_date]
+    `SELECT * FROM inbox_items
+     WHERE user_id = ?
+       AND (planned_for IS NULL OR planned_for = ?)
+       AND (scheduled_for IS NULL OR scheduled_for <= ?)`,
+    [userId, plan_date, plan_date]
   );
   const fixedEvents = all('SELECT * FROM calendar_events WHERE user_id = ? AND event_date = ?', [userId, plan_date]);
 

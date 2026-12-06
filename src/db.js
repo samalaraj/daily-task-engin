@@ -15,4 +15,15 @@ const db = new DatabaseSync(DB_PATH);
 const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
 db.exec(schema);
 
+// Lightweight migrations: schema.sql only CREATEs tables that don't exist yet,
+// so a column added after the table was first created needs an explicit
+// ALTER TABLE on any database that already exists (e.g. the live Render disk).
+function ensureColumn(table, column, ddl) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some(c => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
+}
+ensureColumn('inbox_items', 'scheduled_for', 'scheduled_for TEXT');
+
 module.exports = db;
