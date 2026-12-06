@@ -409,7 +409,10 @@
       <input type="text" id="cardLinkedin" placeholder="linkedin.com/in/yourname">
       <button class="full" id="saveCardBtn" onclick="saveMyCard()">Save card details</button>
       <button class="secondary full" style="margin-top:8px;" onclick="showMyQr()">Show my QR code</button>
-      <div id="qrArea" class="qr-wrap hidden"></div>
+      <div id="qrArea" class="qr-wrap hidden">
+        <div id="qrCanvas"></div>
+        <div id="qrCardText" class="qr-card-text"></div>
+      </div>
     </div>
     <div class="card">
       <h2>Work Window</h2>
@@ -1220,32 +1223,35 @@ function loadQrScript() {
   if (qrLoadPromise) return qrLoadPromise;
   qrLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';
-    s.onload = resolve;
-    s.onerror = () => reject(new Error('Could not load the QR library — check your connection.'));
+    // qrcodejs (davidshimjs) — a plain <script>-tag global (window.QRCode constructor),
+    // unlike the "qrcode" npm package whose CDN build is CommonJS-only and can't be
+    // loaded this way (that was the earlier "Could not load the QR library" bug).
+    s.src = 'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
+    s.onload = () => (window.QRCode ? resolve() : reject(new Error('QR library loaded but did not expose QRCode.')));
+    s.onerror = () => reject(new Error('Could not load the QR library — check your connection and try again.'));
     document.head.appendChild(s);
   });
   return qrLoadPromise;
 }
 async function showMyQr() {
   const area = document.getElementById('qrArea');
+  const canvasHolder = document.getElementById('qrCanvas');
+  const textHolder = document.getElementById('qrCardText');
   try {
     await loadQrScript();
     const vcard = buildVCard();
     const email = document.getElementById('cardEmail').value.trim() || currentUser.email || '';
     const linkedin = document.getElementById('cardLinkedin').value.trim();
-    area.innerHTML = `<canvas id="qrCanvas"></canvas><div class="qr-card-text">
+    textHolder.innerHTML = `
       <b>${escapeHtml(document.getElementById('cardName').value.trim() || '')}</b><br>
       ${escapeHtml(document.getElementById('cardTitle').value.trim())}${document.getElementById('cardTitle').value.trim() && document.getElementById('cardCompany').value.trim() ? ' · ' : ''}${escapeHtml(document.getElementById('cardCompany').value.trim())}<br>
       ${escapeHtml(document.getElementById('cardPhone').value.trim())}${email ? ' · ' + escapeHtml(email) : ''}
-      ${linkedin ? '<br>' + escapeHtml(linkedin) : ''}
-    </div>`;
+      ${linkedin ? '<br>' + escapeHtml(linkedin) : ''}`;
     area.classList.remove('hidden');
-    QRCode.toCanvas(document.getElementById('qrCanvas'), vcard, { width: 220, margin: 1 }, (err) => {
-      if (err) showToast('Could not draw the QR code.', { duration: 5000 });
-    });
+    canvasHolder.innerHTML = ''; // qrcodejs appends into the container — clear it first so repeat taps don't stack copies
+    new QRCode(canvasHolder, { text: vcard, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
   } catch (e) {
-    showToast(e.message, { duration: 6000 });
+    showToast(e.message, { duration: 7000 });
   }
 }
 
