@@ -179,7 +179,7 @@ route('PATCH', '/users/:userId', async (req, res, p, body, authUser) => {
   const userId = Number(p.userId);
   const fields = ['name', 'phone', 'work_start', 'work_end', 'lunch_start', 'lunch_dur_min', 'auto_generate_time',
     'reminder_lead_min', 'quiet_start', 'quiet_end', 'notify_email', 'notify_push', 'notify_sound',
-    'card_company', 'card_title'];
+    'card_company', 'card_title', 'card_email', 'card_linkedin'];
   const updates = []; const vals = [];
   for (const f of fields) {
     if (body[f] !== undefined) { updates.push(`${f} = ?`); vals.push(body[f]); }

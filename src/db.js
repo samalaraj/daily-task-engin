@@ -57,6 +57,8 @@ ensureColumn('plan_slots', 'callback_reminder_sent', 'callback_reminder_sent INT
 // Digital business card (shown as a QR code in Settings) — name/phone already existed on users.
 ensureColumn('users', 'card_company', 'card_company TEXT');
 ensureColumn('users', 'card_title', 'card_title TEXT');
+ensureColumn('users', 'card_email', 'card_email TEXT');
+ensureColumn('users', 'card_linkedin', 'card_linkedin TEXT');
 
 // Contacts (people met at conferences/events etc.), and the optional link from
 // a follow-up task back to the contact it's about.

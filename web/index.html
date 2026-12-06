@@ -300,13 +300,25 @@
           <button class="mic-btn hidden" id="micBtnContact" onclick="toggleVoice('contactName')" title="Speak instead of typing">🎤</button>
         </div>
         <label>Phone</label>
-        <input type="tel" id="contactPhone" placeholder="+91 ...">
+        <div class="mic-row" style="margin-bottom:10px;">
+          <input type="tel" id="contactPhone" placeholder="98765 43210" style="margin-bottom:0;" onblur="formatPhoneField('contactPhone')">
+          <button class="mic-btn hidden" id="micBtnPhone" onclick="toggleVoice('contactPhone')" title="Speak instead of typing">🎤</button>
+        </div>
         <label>Company</label>
-        <input type="text" id="contactCompany" placeholder="Where they work">
+        <div class="mic-row" style="margin-bottom:10px;">
+          <input type="text" id="contactCompany" placeholder="Where they work" style="margin-bottom:0;">
+          <button class="mic-btn hidden" id="micBtnCompany" onclick="toggleVoice('contactCompany')" title="Speak instead of typing">🎤</button>
+        </div>
         <label>Email (optional)</label>
-        <input type="email" id="contactEmail" placeholder="name@company.com">
+        <div class="mic-row" style="margin-bottom:10px;">
+          <input type="email" id="contactEmail" placeholder="name@company.com" style="margin-bottom:0;">
+          <button class="mic-btn hidden" id="micBtnEmail" onclick="toggleVoice('contactEmail')" title="Speak instead of typing">🎤</button>
+        </div>
         <label>Notes (optional)</label>
-        <input type="text" id="contactNotes" placeholder="e.g. met at AgriTech Expo, interested in cold-press oil">
+        <div class="mic-row" style="margin-bottom:10px;">
+          <input type="text" id="contactNotes" placeholder="e.g. met at AgriTech Expo, interested in cold-press oil" style="margin-bottom:0;">
+          <button class="mic-btn hidden" id="micBtnNotes" onclick="toggleVoice('contactNotes')" title="Speak instead of typing">🎤</button>
+        </div>
         <p class="field-hint">Scan their card to pre-fill the fields above — it's a best-effort reading, so do check it before saving.</p>
         <div id="followUpPrompt" class="followup-prompt hidden"></div>
       </div>
@@ -390,8 +402,12 @@
       <label>Company</label>
       <input type="text" id="cardCompany">
       <label>Phone</label>
-      <input type="tel" id="cardPhone">
-      <button class="full" onclick="saveMyCard()">Save card details</button>
+      <input type="tel" id="cardPhone" placeholder="98765 43210" onblur="formatPhoneField('cardPhone')">
+      <label>Email</label>
+      <input type="email" id="cardEmail" placeholder="you@company.com">
+      <label>LinkedIn (optional)</label>
+      <input type="text" id="cardLinkedin" placeholder="linkedin.com/in/yourname">
+      <button class="full" id="saveCardBtn" onclick="saveMyCard()">Save card details</button>
       <button class="secondary full" style="margin-top:8px;" onclick="showMyQr()">Show my QR code</button>
       <div id="qrArea" class="qr-wrap hidden"></div>
     </div>
@@ -459,7 +475,7 @@ const SESSION_KEY = 'planahead_session_v2';
 
 /* ---------- tiny API client ---------- */
 let authToken = null;
-async function api(method, path, body) {
+async function apiOnce(method, path, body) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
@@ -468,6 +484,20 @@ async function api(method, path, body) {
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
   return data;
+}
+async function api(method, path, body) {
+  try {
+    return await apiOnce(method, path, body);
+  } catch (e) {
+    // A thrown TypeError (not an HTTP error — those are normal Error objects above) means the
+    // request never reached the server at all: a dropped connection, flaky wifi, or the
+    // free-tier host waking up from sleep. One quiet retry smooths over most of those.
+    if (e instanceof TypeError) {
+      await new Promise(r => setTimeout(r, 1500));
+      return await apiOnce(method, path, body);
+    }
+    throw e;
+  }
 }
 
 let currentUser = null;
@@ -679,8 +709,11 @@ function toggleCreateFormMode() {
     document.getElementById('ocrStatus').classList.add('hidden');
   }
 }
-function onCreateSubmit() {
-  if (selectedType === 'contact') addContact(); else addInboxItem();
+async function onCreateSubmit() {
+  const busyText = selectedType === 'contact' ? 'Saving…' : 'Adding…';
+  await withButtonBusy('createSubmitBtn', busyText, async () => {
+    if (selectedType === 'contact') await addContact(); else await addInboxItem();
+  });
 }
 
 function validateTaskTime() {
@@ -749,7 +782,14 @@ async function addContact() {
   const photoPreview = document.getElementById('cardPhotoPreview');
   const photo_data_url = (!photoPreview.classList.contains('hidden') && photoPreview.src.startsWith('data:')) ? photoPreview.src : null;
 
-  const contact = await api('POST', `/users/${currentUser.id}/contacts`, { name, phone, company, email, notes, photo_data_url });
+  let contact;
+  try {
+    contact = await api('POST', `/users/${currentUser.id}/contacts`, { name, phone, company, email, notes, photo_data_url });
+  } catch (e) {
+    const hint = /load failed|fetch|network/i.test(e.message) ? ' — check your connection and try again (nothing was lost, your entries are still here).' : '';
+    showToast('Could not save this contact: ' + e.message + hint, { duration: 8000 });
+    return; // keep the fields filled in so nothing typed is lost
+  }
 
   document.getElementById('contactName').value = '';
   document.getElementById('contactPhone').value = '';
@@ -789,17 +829,23 @@ async function scheduleContactFollowup(contactId, dateStr, containerId) {
   const contact = (window.__fuContacts || {})[contactId];
   const name = contact ? contact.name : 'contact';
   const company = contact && contact.company ? ` (${contact.company})` : '';
-  const result = await api('POST', `/users/${currentUser.id}/inbox`, {
-    text: `Follow up with ${name}${company}`, type: 'followup', duration_min: 30, priority: 2,
-    scheduled_for: dateStr, contact_id: contactId
-  });
+  let result;
+  try {
+    result = await api('POST', `/users/${currentUser.id}/inbox`, {
+      text: `Follow up with ${name}${company}`, type: 'followup', duration_min: 30, priority: 2,
+      scheduled_for: dateStr, contact_id: contactId
+    });
+  } catch (e) {
+    showToast('Could not create the follow-up task: ' + e.message + ' — try tapping the date again.', { duration: 8000 });
+    return;
+  }
   document.getElementById(containerId).classList.add('hidden');
   if (result.placedSlot) {
-    showToast(`Follow-up placed on ${fmtDateNice(dateStr)} at ${fmtTime12(result.placedSlot.start_time)}.`, {
+    showToast(`Follow-up task created — ${fmtDateNice(dateStr)} at ${fmtTime12(result.placedSlot.start_time)}.`, {
       good: true, actionLabel: 'View in Plan', onAction: () => { planDate = dateStr; showTab('plan'); }
     });
   } else {
-    showToast(`Follow-up added for ${fmtDateNice(dateStr)} — waiting for a free slot.`, { good: true });
+    showToast(`Follow-up task created for ${fmtDateNice(dateStr)} — waiting for a free slot.`, { good: true });
   }
 }
 
@@ -1049,6 +1095,38 @@ function setupVoiceFor(inputId, btnId) {
 function setupVoice() {
   setupVoiceFor('newText', 'micBtn');
   setupVoiceFor('contactName', 'micBtnContact');
+  setupVoiceFor('contactPhone', 'micBtnPhone');
+  setupVoiceFor('contactCompany', 'micBtnCompany');
+  setupVoiceFor('contactEmail', 'micBtnEmail');
+  setupVoiceFor('contactNotes', 'micBtnNotes');
+}
+/* phone numbers come back from speech-to-text as words ("nine eight seven...")
+   or with stray punctuation — keep only digits and a leading + before formatting. */
+function cleanDictatedPhone(raw) {
+  const words = { zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', oh: '0' };
+  let s = raw.toLowerCase();
+  Object.keys(words).forEach(w => { s = s.replaceAll(w, words[w]); });
+  const plus = s.trim().startsWith('+') ? '+' : '';
+  return plus + s.replace(/[^\d]/g, '');
+}
+function formatPhoneField(inputId) {
+  const el = document.getElementById(inputId);
+  let v = el.value.trim();
+  if (!v) return;
+  if (/[a-zA-Z]/.test(v)) v = cleanDictatedPhone(v); // dictated as words — convert before formatting
+  const hasPlus = v.startsWith('+');
+  const digits = v.replace(/[^\d]/g, '');
+  if (hasPlus && digits.length > 10) {
+    const cc = digits.slice(0, digits.length - 10);
+    const local = digits.slice(-10);
+    el.value = `+${cc} ${local.slice(0, 5)} ${local.slice(5)}`;
+  } else if (digits.length === 12 && digits.startsWith('91')) {
+    el.value = `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  } else if (digits.length === 10) {
+    el.value = `${digits.slice(0, 5)} ${digits.slice(5)}`;
+  } else {
+    el.value = v; // unusual length (landline, extension, etc.) — leave as typed
+  }
 }
 function toggleVoice(inputId) {
   inputId = inputId || 'newText';
@@ -1084,34 +1162,55 @@ function loadSettingsIntoForm() {
   document.getElementById('cardTitle').value = currentUser.card_title || '';
   document.getElementById('cardCompany').value = currentUser.card_company || '';
   document.getElementById('cardPhone').value = currentUser.phone || '';
+  document.getElementById('cardEmail').value = currentUser.card_email || currentUser.email || '';
+  document.getElementById('cardLinkedin').value = currentUser.card_linkedin || '';
 }
 
 /* ---------- my digital card (QR, vCard) ---------- */
-async function saveMyCard() {
+async function withButtonBusy(btnId, busyText, fn) {
+  const btn = document.getElementById(btnId);
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = busyText;
   try {
-    currentUser = await api('PATCH', `/users/${currentUser.id}`, {
-      name: document.getElementById('cardName').value.trim(),
-      card_title: document.getElementById('cardTitle').value.trim() || null,
-      card_company: document.getElementById('cardCompany').value.trim() || null,
-      phone: document.getElementById('cardPhone').value.trim() || null
-    });
-    persistSessionUser();
-    showToast('Card details saved ✓', { good: true, duration: 3000 });
-  } catch (e) {
-    showToast('Could not save: ' + e.message, { duration: 6000 });
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
   }
+}
+async function saveMyCard() {
+  await withButtonBusy('saveCardBtn', 'Saving…', async () => {
+    try {
+      currentUser = await api('PATCH', `/users/${currentUser.id}`, {
+        name: document.getElementById('cardName').value.trim(),
+        card_title: document.getElementById('cardTitle').value.trim() || null,
+        card_company: document.getElementById('cardCompany').value.trim() || null,
+        phone: document.getElementById('cardPhone').value.trim() || null,
+        card_email: document.getElementById('cardEmail').value.trim() || null,
+        card_linkedin: document.getElementById('cardLinkedin').value.trim() || null
+      });
+      persistSessionUser();
+      showToast('Card details saved ✓', { good: true, duration: 3000 });
+    } catch (e) {
+      const hint = /load failed|fetch|network/i.test(e.message) ? ' — check your connection and try again (the server may just be waking up after being idle).' : '';
+      showToast('Could not save: ' + e.message + hint, { duration: 7000 });
+    }
+  });
 }
 function buildVCard() {
   const name = document.getElementById('cardName').value.trim() || currentUser.name || '';
   const title = document.getElementById('cardTitle').value.trim();
   const company = document.getElementById('cardCompany').value.trim();
   const phone = document.getElementById('cardPhone').value.trim();
-  const email = currentUser.email || '';
+  const email = document.getElementById('cardEmail').value.trim() || currentUser.email || '';
+  const linkedin = document.getElementById('cardLinkedin').value.trim();
   const lines = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${name}`];
   if (company) lines.push(`ORG:${company}`);
   if (title) lines.push(`TITLE:${title}`);
   if (phone) lines.push(`TEL;TYPE=CELL:${phone}`);
   if (email) lines.push(`EMAIL:${email}`);
+  if (linkedin) lines.push(`URL:${/^https?:\/\//i.test(linkedin) ? linkedin : 'https://' + linkedin}`);
   lines.push('END:VCARD');
   return lines.join('\n');
 }
@@ -1133,10 +1232,13 @@ async function showMyQr() {
   try {
     await loadQrScript();
     const vcard = buildVCard();
+    const email = document.getElementById('cardEmail').value.trim() || currentUser.email || '';
+    const linkedin = document.getElementById('cardLinkedin').value.trim();
     area.innerHTML = `<canvas id="qrCanvas"></canvas><div class="qr-card-text">
       <b>${escapeHtml(document.getElementById('cardName').value.trim() || '')}</b><br>
       ${escapeHtml(document.getElementById('cardTitle').value.trim())}${document.getElementById('cardTitle').value.trim() && document.getElementById('cardCompany').value.trim() ? ' · ' : ''}${escapeHtml(document.getElementById('cardCompany').value.trim())}<br>
-      ${escapeHtml(document.getElementById('cardPhone').value.trim())}${currentUser.email ? ' · ' + escapeHtml(currentUser.email) : ''}
+      ${escapeHtml(document.getElementById('cardPhone').value.trim())}${email ? ' · ' + escapeHtml(email) : ''}
+      ${linkedin ? '<br>' + escapeHtml(linkedin) : ''}
     </div>`;
     area.classList.remove('hidden');
     QRCode.toCanvas(document.getElementById('qrCanvas'), vcard, { width: 220, margin: 1 }, (err) => {
