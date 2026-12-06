@@ -30,6 +30,22 @@ function minToTime(min) {
  * @param {Array}  fixedEvents - [{ start_time, end_time, text, type }] already sorted or not
  * @returns {Array} slots - [{ inbox_item_id|null, start_time, end_time, text, type, status: 'scheduled' }]
  */
+/**
+ * Walk forward from fromMin looking for a gap of durationMin that doesn't
+ * overlap any block (each {start,end} in minutes-of-day), without running
+ * past workEnd. Returns the start minute, or null if nothing fits.
+ */
+function findFreeSlot(blocks, workEnd, fromMin, durationMin) {
+  let cursor = fromMin;
+  for (const b of blocks) {
+    if (cursor >= b.end) continue;              // already past this block
+    if (cursor + durationMin <= b.start) break;  // fits before this block
+    cursor = Math.max(cursor, b.end);            // jump past the block
+  }
+  if (cursor + durationMin > workEnd) return null; // doesn't fit in the day
+  return cursor;
+}
+
 function generatePlan(user, inboxItems, fixedEvents = []) {
   const workStart = timeToMin(user.work_start);
   const workEnd = timeToMin(user.work_end);
@@ -47,14 +63,7 @@ function generatePlan(user, inboxItems, fixedEvents = []) {
     .sort((a, b) => a.start - b.start);
 
   function nextFreeSlot(fromMin, durationMin) {
-    let cursor = Math.max(fromMin, workStart);
-    for (const b of blocks) {
-      if (cursor >= b.end) continue;              // already past this block
-      if (cursor + durationMin <= b.start) break;  // fits before this block
-      cursor = Math.max(cursor, b.end);            // jump past the block
-    }
-    if (cursor + durationMin > workEnd) return null; // doesn't fit in the day
-    return cursor;
+    return findFreeSlot(blocks, workEnd, Math.max(fromMin, workStart), durationMin);
   }
 
   const items = [...inboxItems].sort((a, b) => (a.priority - b.priority) || (b.duration_min - a.duration_min));
@@ -68,14 +77,16 @@ function generatePlan(user, inboxItems, fixedEvents = []) {
       // surface "didn't fit" state; still returned so nothing silently drops.
       slots.push({
         inbox_item_id: it.id, start_time: user.work_end, end_time: user.work_end,
-        text: it.text, type: it.type, status: 'scheduled', overflow: true, origin: 'inbox'
+        text: it.text, type: it.type, status: 'scheduled', overflow: true, origin: 'inbox',
+        priority: it.priority || 2, rollover_count: it.rollover_count || 0
       });
       continue;
     }
     const end = start + it.duration_min;
     slots.push({
       inbox_item_id: it.id, start_time: minToTime(start), end_time: minToTime(end),
-      text: it.text, type: it.type, status: 'scheduled', overflow: false, origin: 'inbox'
+      text: it.text, type: it.type, status: 'scheduled', overflow: false, origin: 'inbox',
+      priority: it.priority || 2, rollover_count: it.rollover_count || 0
     });
     cursor = end;
   }
@@ -84,7 +95,8 @@ function generatePlan(user, inboxItems, fixedEvents = []) {
   for (const f of fixed) {
     slots.push({
       inbox_item_id: null, start_time: f.start_time, end_time: f.end_time,
-      text: f.text, type: f.type || 'meeting', status: 'scheduled', origin: 'calendar'
+      text: f.text, type: f.type || 'meeting', status: 'scheduled', origin: 'calendar',
+      priority: 2, rollover_count: 0
     });
   }
 
@@ -93,31 +105,74 @@ function generatePlan(user, inboxItems, fixedEvents = []) {
 }
 
 /**
- * Close out a day: split slots into done vs not-done, and return the
- * inbox items that should be recreated for tomorrow's rollover.
+ * Find the next open gap, today, for a slot that needs to be retried (e.g.
+ * a call with no answer) — looking only at the time after it, among the
+ * day's other already-scheduled slots. Returns {start_time, end_time} in
+ * "HH:MM", or null if nothing fits before work_end (caller then falls back
+ * to rolling it into the backlog for the next generated plan).
+ */
+function findSameDayRetrySlot(user, otherSlots, afterMin, durationMin) {
+  const workEnd = timeToMin(user.work_end);
+  const lunchStart = timeToMin(user.lunch_start);
+  const lunchEnd = lunchStart + (user.lunch_dur_min || 0);
+  const blocks = [{ start: lunchStart, end: lunchEnd },
+    ...otherSlots.map(s => ({ start: timeToMin(s.start_time), end: timeToMin(s.end_time) }))]
+    .sort((a, b) => a.start - b.start);
+  const start = findFreeSlot(blocks, workEnd, afterMin, durationMin);
+  if (start === null) return null;
+  return { start_time: minToTime(start), end_time: minToTime(start + durationMin) };
+}
+
+/**
+ * Close out a day: split slots into done / resolved / still-open, and
+ * return the inbox items that should be recreated for tomorrow's rollover.
  *
  * A slot with origin === 'calendar' is a fixed external event (not
  * engine-owned work), so it is never rolled over and not counted toward
  * "planned" — it was never a task to begin with. Manually-added slots
  * (origin === 'manual') behave the same as inbox-sourced ones.
+ *
+ * 'needs_followup', 'meeting_set' and 'no_answer' are "resolved" outcomes:
+ * marking a slot with one of those already created (or moved) its next
+ * occurrence at the moment it was marked (see server.js POST /slots/:id/outcome),
+ * so close-out must not roll them over a second time. Only 'not_done' and
+ * a slot nobody ever touched ('scheduled') are still genuinely open.
  */
 function closeOutDay(slots) {
   const own = slots.filter(s => s.origin !== 'calendar');
   const done = own.filter(s => s.status === 'done');
-  const notDone = own.filter(s => s.status !== 'done');
+  const resolved = own.filter(s => ['needs_followup', 'meeting_set', 'no_answer'].includes(s.status));
+  const notDone = own.filter(s => s.status !== 'done' && !['needs_followup', 'meeting_set', 'no_answer'].includes(s.status));
   const rolloverItems = notDone.map(s => ({
     text: s.text,
     type: s.type,
     duration_min: Math.max(5, timeToMin(s.end_time) - timeToMin(s.start_time)),
     priority: 1, // unfinished work bumps to high priority tomorrow
-    source: 'rollover'
+    source: 'rollover',
+    comment: s.comment || null,
+    rollover_count: (s.rollover_count || 0) + 1
   }));
   return {
     plannedCount: own.length,
     doneCount: done.length,
+    resolvedCount: resolved.length,
     notDoneCount: notDone.length,
     rolloverItems
   };
 }
 
-module.exports = { timeToMin, minToTime, generatePlan, closeOutDay };
+/** "HH:MM" and "YYYY-MM-DD" for right now, in a given IANA timezone. */
+function tzNow(timeZone) {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { dateStr: `${parts.year}-${parts.month}-${parts.day}`, hm: `${parts.hour}:${parts.minute}` };
+}
+function addDaysStr(dateStr, n) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+module.exports = { timeToMin, minToTime, generatePlan, closeOutDay, findSameDayRetrySlot, tzNow, addDaysStr };

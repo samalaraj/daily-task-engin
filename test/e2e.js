@@ -87,11 +87,13 @@ const { chromium } = require('/opt/npm-tools/node_modules/playwright');
   console.log('[today items]', todayText);
   if (!todayText.includes('Pay flour-mill vendor invoice')) throw new Error('FAILED: today view missing scheduled item');
 
-  // Mark it done by clicking the status circle
+  // Open the outcome panel (tapping the status circle) and mark it Done
   await page.click('#todayList .chk');
+  await page.waitForTimeout(200);
+  await page.click('#todayList .outcome-panel button:has-text("Done")');
   await page.waitForTimeout(300);
   const chkClass = await page.getAttribute('#todayList .chk', 'class');
-  if (!chkClass.includes('done')) throw new Error('FAILED: clicking the checkbox did not mark the slot done');
+  if (!chkClass.includes('done')) throw new Error('FAILED: choosing Done in the outcome panel did not mark the slot done');
   console.log('[marked done OK]');
 
   // Close out the day

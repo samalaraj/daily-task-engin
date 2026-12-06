@@ -25,5 +25,12 @@ function ensureColumn(table, column, ddl) {
   }
 }
 ensureColumn('inbox_items', 'scheduled_for', 'scheduled_for TEXT');
+ensureColumn('inbox_items', 'comment', 'comment TEXT');
+ensureColumn('inbox_items', 'rollover_count', 'rollover_count INTEGER NOT NULL DEFAULT 0');
+ensureColumn('plan_slots', 'comment', 'comment TEXT');
+ensureColumn('plan_slots', 'rollover_count', 'rollover_count INTEGER NOT NULL DEFAULT 0');
+ensureColumn('plan_slots', 'priority', "priority INTEGER NOT NULL DEFAULT 2");
+ensureColumn('users', 'auto_generate_time', "auto_generate_time TEXT NOT NULL DEFAULT '20:00'");
+ensureColumn('users', 'last_auto_generated', 'last_auto_generated TEXT');
 
 module.exports = db;

@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS users (
   work_end TEXT NOT NULL DEFAULT '18:00',
   lunch_start TEXT NOT NULL DEFAULT '13:00',
   lunch_dur_min INTEGER NOT NULL DEFAULT 45,
+  auto_generate_time TEXT NOT NULL DEFAULT '20:00',  -- local (org timezone) time the next day's plan auto-generates
+  last_auto_generated TEXT,  -- date (in org timezone) auto-generation last ran for this user, to avoid re-firing
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -37,6 +39,8 @@ CREATE TABLE IF NOT EXISTS inbox_items (
   planned_for TEXT,          -- NULL = still in backlog; else the plan_date it was consumed into
   scheduled_for TEXT,        -- NULL = general backlog, swept into the very next plan generated;
                              -- a date = stays invisible to plan generation until that date
+  comment TEXT,              -- optional free-text note carried forward from a slot outcome
+  rollover_count INTEGER NOT NULL DEFAULT 0,  -- how many times this task's lineage has slipped
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -57,10 +61,13 @@ CREATE TABLE IF NOT EXISTS plan_slots (
   end_time TEXT NOT NULL,     -- HH:MM
   text TEXT NOT NULL,
   type TEXT NOT NULL DEFAULT 'task',
-  status TEXT NOT NULL DEFAULT 'scheduled',  -- scheduled | done | not_done
-  origin TEXT NOT NULL DEFAULT 'inbox'       -- inbox | calendar | manual
+  status TEXT NOT NULL DEFAULT 'scheduled',  -- scheduled | done | not_done | no_answer | needs_followup | meeting_set
+  priority INTEGER NOT NULL DEFAULT 2,       -- 1 high, 2 normal, 3 low (carried from the inbox item)
+  origin TEXT NOT NULL DEFAULT 'inbox',      -- inbox | calendar | manual
                                               -- calendar slots are fixed/immovable and never roll over;
                                               -- inbox and manual slots behave the same for rollover purposes
+  comment TEXT,                              -- optional free-text note on the outcome
+  rollover_count INTEGER NOT NULL DEFAULT 0  -- how many times this task's lineage has slipped
 );
 
 CREATE TABLE IF NOT EXISTS calendar_events (

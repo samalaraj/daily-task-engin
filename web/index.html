@@ -81,6 +81,21 @@
   }
   .chk.done{background:var(--good); border-color:var(--good); color:#fff;}
   .chk.not_done{background:var(--bad); border-color:var(--bad); color:#fff;}
+  .chk.no_answer{background:#fef3e4; border-color:#e3a53d; color:#b4720f; font-size:12px;}
+  .chk.needs_followup{background:#eaf1ff; border-color:#6e93e8; color:#2f5bd0; font-size:12px;}
+  .chk.meeting_set{background:#f5edfe; border-color:#b082e8; color:#8033d4; font-size:12px;}
+  .item.pri-high{border-left:3px solid var(--bad); padding-left:9px; margin-left:-12px;}
+  .item.pri-low{opacity:.78;}
+  .pri-tag{font-size:9.5px; font-weight:700; padding:2px 6px; border-radius:20px; margin-left:6px; white-space:nowrap;}
+  .pri-tag.high{background:var(--bad-soft); color:var(--bad);}
+  .pri-tag.low{background:var(--panel2); color:var(--muted);}
+  .rollover-tag{font-size:9.5px; font-weight:700; padding:2px 6px; border-radius:20px; margin-left:6px; white-space:nowrap;}
+  .rollover-tag.r1{background:#fef3e4; color:#b4720f;}
+  .rollover-tag.r2{background:var(--bad-soft); color:var(--bad);}
+  .outcome-panel{margin-top:10px; padding-top:10px; border-top:1px dashed var(--border);}
+  .outcome-panel .tag-row button{font-size:12px; padding:8px 4px;}
+  .outcome-panel input[type=text]{margin-bottom:6px;}
+  .comment-note{font-size:12.5px; color:var(--text); background:var(--panel2); border-radius:8px; padding:6px 10px; margin-top:6px;}
   .slot-time{font-size:13px; font-weight:700; color:var(--accent); width:56px; flex-shrink:0; padding-top:2px;}
   .empty{color:var(--muted); font-size:13px; text-align:center; padding:22px 0;}
   nav{
@@ -183,6 +198,7 @@
   <section id="tab-today" class="hidden">
     <div class="card">
       <h2>Today's Schedule</h2>
+      <div id="todayNotice" class="hidden comment-note" style="margin-bottom:10px;"></div>
       <div id="todayList"></div>
     </div>
     <div class="card">
@@ -283,6 +299,7 @@ function showTab(name) {
   document.querySelectorAll('nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === name);
   });
+  if (name === 'inbox') renderInbox();
   if (name === 'plan') { loadWorkHoursIntoForm(); renderPlan(); }
   if (name === 'today') renderToday();
   if (name === 'history') renderHistory();
@@ -318,11 +335,12 @@ async function renderInbox() {
   const items = await api('GET', `/users/${ids.userId}/inbox`);
   if (!items.length) { el.innerHTML = '<div class="empty">Inbox is empty. Add tasks, meetings or follow-ups as they come up.</div>'; return; }
   el.innerHTML = items.map(i => `
-    <div class="item">
+    <div class="item ${priorityClass(i.priority)}">
       <span class="badge b-${i.type}">${i.type === 'followup' ? 'follow-up' : i.type}</span>
       <div class="meta">
         <div class="t">${escapeHtml(i.text)}</div>
-        <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.source === 'rollover' ? ' · rolled over' : ''}${i.scheduled_for ? ` · waiting for ${fmtDateNice(i.scheduled_for)}` : ''}</div>
+        <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.scheduled_for ? ` · waiting for ${fmtDateNice(i.scheduled_for)}` : ''}${rolloverTag(i.rollover_count)}</div>
+        ${i.comment ? `<div class="comment-note">📝 ${escapeHtml(i.comment)}</div>` : ''}
       </div>
       <button class="danger" onclick="removeInboxItem(${i.id})">✕</button>
     </div>
@@ -371,7 +389,7 @@ async function renderPlan() {
   catch (e) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
   if (!plan.slots.length) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
   el.innerHTML = plan.slots.map(s => `
-    <div class="item">
+    <div class="item ${s.origin === 'calendar' ? '' : priorityClass(s.priority)}">
       <input type="time" class="slot-time" style="width:120px;flex-shrink:0;background:transparent;border:none;color:var(--accent);font-weight:700;font-size:13px;padding:0;margin:0;"
         value="${s.start_time}" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'start_time',this.value)">
       <div class="meta">
@@ -379,6 +397,8 @@ async function renderPlan() {
         <div class="d">
           <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
           ends ${s.end_time}
+          ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
+          ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
         </div>
       </div>
       ${s.origin === 'calendar' ? '' : `<button class="danger" onclick="removeSlot(${s.id})">✕</button>`}
@@ -395,6 +415,24 @@ async function removeSlot(id) {
 }
 
 /* ---------- today ---------- */
+const CHK_GLYPH = { done: '✓', not_done: '✕', no_answer: '📵', needs_followup: '💬', meeting_set: '📅' };
+let openOutcomeId = null;
+
+function defaultFollowUpDate() {
+  const d = new Date(); d.setDate(d.getDate() + 3); return todayStr(d);
+}
+function priorityClass(p) { return p === 1 ? 'pri-high' : p === 3 ? 'pri-low' : ''; }
+function priorityTag(p) {
+  if (p === 1) return '<span class="pri-tag high">high priority</span>';
+  if (p === 3) return '<span class="pri-tag low">low priority</span>';
+  return '';
+}
+function rolloverTag(n) {
+  if (!n) return '';
+  if (n >= 2) return `<span class="rollover-tag r2">rolled over ${n}×</span>`;
+  return `<span class="rollover-tag r1">rolled over once</span>`;
+}
+
 async function renderToday() {
   const date = todayStr();
   const el = document.getElementById('todayList');
@@ -403,24 +441,73 @@ async function renderToday() {
   catch (e) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
   if (!plan.slots.length) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
   el.innerHTML = plan.slots.map(s => `
-    <div class="item">
+    <div class="item ${s.origin === 'calendar' ? '' : priorityClass(s.priority)}">
       <div class="slot-time">${s.start_time}</div>
       <div class="meta">
         <div class="t">${escapeHtml(s.text)}</div>
-        <div class="d"><span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span> &nbsp;${s.start_time}–${s.end_time}</div>
+        <div class="d">
+          <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
+          &nbsp;${s.start_time}–${s.end_time}
+          ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
+          ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
+        </div>
+        ${s.comment ? `<div class="comment-note">📝 ${escapeHtml(s.comment)}</div>` : ''}
+        ${s.origin !== 'calendar' && openOutcomeId === s.id ? `
+          <div class="outcome-panel">
+            <div class="tag-row">
+              <button onclick="chooseOutcome(${s.id},'done')">✓ Done</button>
+              <button onclick="chooseOutcome(${s.id},'no_answer')">📵 No answer</button>
+              <button onclick="chooseOutcome(${s.id},'not_done')">✕ Not done</button>
+            </div>
+            <div class="tag-row">
+              <button onclick="chooseOutcome(${s.id},'needs_followup')">💬 Needs follow-up</button>
+              <button onclick="chooseOutcome(${s.id},'meeting_set')">📅 Meeting set up</button>
+            </div>
+            <label>Comment (optional)</label>
+            <input type="text" id="comment-${s.id}" placeholder="e.g. said he's traveling, call after 3pm">
+            <label>Follow-up / meeting date (only needed for those two)</label>
+            <input type="date" id="followup-${s.id}" value="${defaultFollowUpDate()}">
+          </div>` : ''}
       </div>
       ${s.origin === 'calendar'
         ? ''
-        : `<div class="chk ${s.status === 'done' ? 'done' : s.status === 'not_done' ? 'not_done' : ''}" onclick="cycleStatus(${s.id},'${s.status}')">
-             ${s.status === 'done' ? '✓' : s.status === 'not_done' ? '✕' : ''}
+        : `<div class="chk ${s.status !== 'scheduled' ? s.status : ''}" onclick="toggleOutcomePanel(${s.id})">
+             ${CHK_GLYPH[s.status] || ''}
            </div>`}
     </div>
   `).join('');
 }
-async function cycleStatus(id, current) {
-  const next = current === 'scheduled' ? 'done' : current === 'done' ? 'not_done' : 'scheduled';
-  await api('PATCH', `/slots/${id}`, { status: next });
+
+function toggleOutcomePanel(id) {
+  openOutcomeId = (openOutcomeId === id) ? null : id;
   renderToday();
+}
+
+async function chooseOutcome(id, outcome) {
+  const commentEl = document.getElementById(`comment-${id}`);
+  const comment = (commentEl && commentEl.value.trim()) || null;
+  const body = { outcome, comment };
+  if (outcome === 'needs_followup' || outcome === 'meeting_set') {
+    const dateEl = document.getElementById(`followup-${id}`);
+    if (!dateEl.value) { dateEl.focus(); return; }
+    body.follow_up_date = dateEl.value;
+  }
+  const result = await api('POST', `/slots/${id}/outcome`, body);
+  openOutcomeId = null;
+  const notice = document.getElementById('todayNotice');
+  if (result.rescheduledSameDay) {
+    notice.textContent = `📵 No answer — found a free slot today at ${result.at} and moved it there.`;
+    notice.classList.remove('hidden');
+  } else if (result.movedToBacklog) {
+    notice.textContent = `📵 No answer — no room left today, moved to Inbox for the next plan.`;
+    notice.classList.remove('hidden');
+  } else {
+    notice.classList.add('hidden');
+  }
+  await renderToday();
+  if (!notice.classList.contains('hidden')) {
+    setTimeout(() => { document.getElementById('todayNotice').classList.add('hidden'); }, 6000);
+  }
 }
 
 async function closeOutDay() {

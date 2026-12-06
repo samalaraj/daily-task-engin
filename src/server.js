@@ -4,7 +4,7 @@ const url = require('url');
 const fs = require('fs');
 const path = require('path');
 const db = require('./db');
-const { generatePlan, closeOutDay } = require('./engine');
+const { generatePlan, closeOutDay, findSameDayRetrySlot, timeToMin, minToTime, tzNow, addDaysStr } = require('./engine');
 
 const PORT = process.env.PORT || 4100;
 const WEB_DIR = path.join(__dirname, '..', 'web');
@@ -87,7 +87,7 @@ route('PATCH', '/users/:userId', async (req, res, p, body) => {
   const userId = Number(p.userId);
   const user = one('SELECT * FROM users WHERE id = ?', [userId]);
   if (!user) return send(res, 404, { error: 'user not found' });
-  const fields = ['name', 'phone', 'email', 'work_start', 'work_end', 'lunch_start', 'lunch_dur_min'];
+  const fields = ['name', 'phone', 'email', 'work_start', 'work_end', 'lunch_start', 'lunch_dur_min', 'auto_generate_time'];
   const updates = [];
   const vals = [];
   for (const f of fields) {
@@ -156,12 +156,11 @@ route('POST', '/users/:userId/calendar-events', async (req, res, p, body) => {
   send(res, 201, one('SELECT * FROM calendar_events WHERE id = ?', [Number(info.lastInsertRowid)]));
 });
 
-route('POST', '/users/:userId/plans/generate', async (req, res, p, body) => {
-  const userId = Number(p.userId);
+// Shared by the manual "Generate Tomorrow's Plan" button (POST /users/:userId/plans/generate)
+// and the automatic 8pm scheduler below, so both go through one code path.
+function generatePlanForUser(userId, plan_date) {
   const user = one('SELECT * FROM users WHERE id = ?', [userId]);
-  if (!user) return send(res, 404, { error: 'user not found' });
-  const { plan_date } = body;
-  if (!plan_date) return send(res, 400, { error: 'plan_date (YYYY-MM-DD) required' });
+  if (!user) throw new Error('user not found');
 
   // Backlog items not yet consumed, plus items already consumed into THIS
   // same date (so re-generating the same evening's plan is safe and doesn't
@@ -189,9 +188,9 @@ route('POST', '/users/:userId/plans/generate', async (req, res, p, body) => {
   }
   for (const s of slots) {
     run(
-      `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin)
-       VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
-      [plan.id, s.inbox_item_id, s.start_time, s.end_time, s.text, s.type, s.origin]
+      `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count)
+       VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
+      [plan.id, s.inbox_item_id, s.start_time, s.end_time, s.text, s.type, s.origin, s.priority || 2, s.rollover_count || 0]
     );
   }
   // Mark every inbox item just placed into this plan as consumed, so the
@@ -201,7 +200,20 @@ route('POST', '/users/:userId/plans/generate', async (req, res, p, body) => {
   }
   const fullPlan = one('SELECT * FROM plans WHERE id = ?', [plan.id]);
   const fullSlots = all('SELECT * FROM plan_slots WHERE plan_id = ? ORDER BY start_time', [plan.id]);
-  send(res, 200, { ...fullPlan, slots: fullSlots, overflow: slots.some(s => s.overflow) });
+  return { ...fullPlan, slots: fullSlots, overflow: slots.some(s => s.overflow) };
+}
+
+route('POST', '/users/:userId/plans/generate', async (req, res, p, body) => {
+  const userId = Number(p.userId);
+  const { plan_date } = body;
+  if (!plan_date) return send(res, 400, { error: 'plan_date (YYYY-MM-DD) required' });
+  let result;
+  try {
+    result = generatePlanForUser(userId, plan_date);
+  } catch (e) {
+    return send(res, 404, { error: e.message });
+  }
+  send(res, 200, result);
 });
 
 route('GET', '/users/:userId/plans/:date', async (req, res, p) => {
@@ -215,7 +227,7 @@ route('PATCH', '/slots/:id', async (req, res, p, body) => {
   const slot = one('SELECT * FROM plan_slots WHERE id = ?', [Number(p.id)]);
   if (!slot) return send(res, 404, { error: 'slot not found' });
   const { status, start_time, end_time, text, type } = body;
-  if (status !== undefined && !['scheduled', 'done', 'not_done'].includes(status)) {
+  if (status !== undefined && !['scheduled', 'done', 'not_done', 'no_answer', 'needs_followup', 'meeting_set'].includes(status)) {
     return send(res, 400, { error: 'invalid status' });
   }
   const fields = { status, start_time, end_time, text, type };
@@ -234,6 +246,74 @@ route('PATCH', '/slots/:id', async (req, res, p, body) => {
 route('DELETE', '/slots/:id', async (req, res, p) => {
   run('DELETE FROM plan_slots WHERE id = ?', [Number(p.id)]);
   send(res, 200, { ok: true });
+});
+
+// Records a richer outcome for a Today-tab slot than plain done/not-done.
+// - done / not_done: just updates the slot (comment optional).
+// - no_answer (attempted contact, nobody picked up): first tries to find a
+//   free gap LATER THE SAME DAY (after this slot's own end time, around the
+//   day's other slots and lunch) and drops a fresh retry slot there. Only
+//   if nothing fits before work_end does it fall back to the normal
+//   next-generated-plan backlog.
+// - needs_followup / meeting_set (call happened, but needs a future touch):
+//   requires a follow_up_date; creates a dated Inbox item for that date
+//   right away, so it doesn't depend on Close Out day ever being tapped.
+// In every case the original slot keeps its own status (for today's
+// history) and closeOutDay() knows not to roll these over a second time.
+route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
+  const slotId = Number(p.id);
+  const slot = one('SELECT * FROM plan_slots WHERE id = ?', [slotId]);
+  if (!slot) return send(res, 404, { error: 'slot not found' });
+  const { outcome, comment = null, follow_up_date = null } = body;
+  const validOutcomes = ['done', 'not_done', 'no_answer', 'needs_followup', 'meeting_set'];
+  if (!validOutcomes.includes(outcome)) return send(res, 400, { error: 'invalid outcome' });
+
+  const plan = one('SELECT * FROM plans WHERE id = ?', [slot.plan_id]);
+  const user = one('SELECT * FROM users WHERE id = ?', [plan.user_id]);
+  const durationMin = timeToMin(slot.end_time) - timeToMin(slot.start_time);
+
+  if (outcome === 'done' || outcome === 'not_done') {
+    run('UPDATE plan_slots SET status = ?, comment = ? WHERE id = ?', [outcome, comment, slotId]);
+    return send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
+  }
+
+  if (outcome === 'no_answer') {
+    const otherSlots = all('SELECT * FROM plan_slots WHERE plan_id = ? AND id != ?', [slot.plan_id, slotId]);
+    const retry = findSameDayRetrySlot(user, otherSlots, timeToMin(slot.end_time), Math.max(5, durationMin));
+    run('UPDATE plan_slots SET status = ?, comment = ? WHERE id = ?', ['no_answer', comment, slotId]);
+    const nextRolloverCount = (slot.rollover_count || 0) + 1;
+    if (retry) {
+      run(
+        `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count)
+         VALUES (?, NULL, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?)`,
+        [slot.plan_id, retry.start_time, retry.end_time, slot.text, slot.type, slot.priority, nextRolloverCount]
+      );
+      return send(res, 200, {
+        rescheduledSameDay: true, at: retry.start_time,
+        slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]),
+        plan: { ...plan, slots: all('SELECT * FROM plan_slots WHERE plan_id = ? ORDER BY start_time', [slot.plan_id]) }
+      });
+    }
+    // No room left today — move straight to the backlog for the next
+    // generated plan, same as closeOutDay's rollover would do.
+    run(
+      `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, rollover_count)
+       VALUES (?, ?, ?, ?, ?, 1, 'rollover', ?, ?)`,
+      [user.org_id, plan.user_id, slot.text, slot.type, Math.max(5, durationMin), comment, nextRolloverCount]
+    );
+    return send(res, 200, { rescheduledSameDay: false, movedToBacklog: true, slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
+  }
+
+  // needs_followup / meeting_set
+  if (!follow_up_date) return send(res, 400, { error: 'follow_up_date required for this outcome' });
+  run('UPDATE plan_slots SET status = ?, comment = ? WHERE id = ?', [outcome, comment, slotId]);
+  run(
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, scheduled_for, rollover_count)
+     VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?)`,
+    [user.org_id, plan.user_id, slot.text, outcome === 'meeting_set' ? 'meeting' : 'followup',
+      Math.max(5, durationMin), slot.priority || 2, comment, follow_up_date, (slot.rollover_count || 0) + 1]
+  );
+  send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
 });
 
 route('POST', '/users/:userId/plans/:date/slots', async (req, res, p, body) => {
@@ -273,9 +353,9 @@ route('POST', '/users/:userId/plans/:date/close', async (req, res, p) => {
   );
   for (const item of result.rolloverItems) {
     run(
-      `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [user.org_id, userId, item.text, item.type, item.duration_min, item.priority, item.source]
+      `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, rollover_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.org_id, userId, item.text, item.type, item.duration_min, item.priority, item.source, item.comment, item.rollover_count]
     );
   }
   send(res, 200, result);
@@ -332,3 +412,32 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`Daily Task Engine listening on http://localhost:${PORT}`);
 });
+
+/* ---------- automatic evening plan generation ---------- */
+// Every minute, check whether it's "now" o'clock (in each user's own
+// organization's timezone) at their configured auto_generate_time (default
+// 20:00). If so, and we haven't already auto-generated today, generate
+// tomorrow's plan for them automatically — so the plan exists even if
+// nobody opened the app and tapped the button.
+function autoGenerateTick() {
+  let users;
+  try {
+    users = all(`SELECT u.*, o.timezone AS org_timezone FROM users u JOIN organizations o ON o.id = u.org_id`);
+  } catch (e) { console.error('[auto-generate] could not read users', e); return; }
+  for (const user of users) {
+    try {
+      const tz = user.org_timezone || 'Asia/Kolkata';
+      const { dateStr, hm } = tzNow(tz);
+      const target = (user.auto_generate_time || '20:00').slice(0, 5);
+      if (hm !== target) continue;
+      if (user.last_auto_generated === dateStr) continue; // already ran today
+      const planDate = addDaysStr(dateStr, 1);
+      generatePlanForUser(user.id, planDate);
+      run('UPDATE users SET last_auto_generated = ? WHERE id = ?', [dateStr, user.id]);
+      console.log(`[auto-generate] generated ${planDate} for user ${user.id} at ${hm} ${tz}`);
+    } catch (e) {
+      console.error(`[auto-generate] failed for user ${user.id}:`, e.message);
+    }
+  }
+}
+setInterval(autoGenerateTick, 60 * 1000);
