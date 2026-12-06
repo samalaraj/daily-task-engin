@@ -16,7 +16,11 @@ CREATE TABLE IF NOT EXISTS users (
   org_id INTEGER NOT NULL REFERENCES organizations(id),
   name TEXT NOT NULL,
   phone TEXT,                -- primary identity for voice/India-first use (matches Rythu OS pattern)
-  email TEXT,
+  email TEXT,                -- unique (enforced via partial unique index below), sign-in identity
+  password_hash TEXT,        -- "scrypt_hex:salt_hex:hash_hex" — see src/auth.js
+  verified INTEGER NOT NULL DEFAULT 0,
+  verify_token TEXT,
+  verify_token_expires TEXT,
   role TEXT NOT NULL DEFAULT 'member',  -- owner | member
   work_start TEXT NOT NULL DEFAULT '09:00',
   work_end TEXT NOT NULL DEFAULT '18:00',
@@ -24,6 +28,12 @@ CREATE TABLE IF NOT EXISTS users (
   lunch_dur_min INTEGER NOT NULL DEFAULT 45,
   auto_generate_time TEXT NOT NULL DEFAULT '20:00',  -- local (org timezone) time the next day's plan auto-generates
   last_auto_generated TEXT,  -- date (in org timezone) auto-generation last ran for this user, to avoid re-firing
+  reminder_lead_min INTEGER NOT NULL DEFAULT 15,  -- minutes before a slot starts to send a reminder
+  quiet_start TEXT NOT NULL DEFAULT '21:00',      -- no reminders sent between quiet_start and quiet_end
+  quiet_end TEXT NOT NULL DEFAULT '07:00',
+  notify_email INTEGER NOT NULL DEFAULT 0,
+  notify_push INTEGER NOT NULL DEFAULT 0,
+  notify_sound TEXT NOT NULL DEFAULT 'chime',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -42,6 +52,7 @@ CREATE TABLE IF NOT EXISTS inbox_items (
   preferred_time TEXT,       -- optional "HH:MM" the generator tries to place this at/after on scheduled_for
   comment TEXT,              -- optional free-text note carried forward from a slot outcome
   rollover_count INTEGER NOT NULL DEFAULT 0,  -- how many times this task's lineage has slipped
+  recurring INTEGER NOT NULL DEFAULT 0,       -- 1 = re-creates itself for the next day once resolved
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -72,7 +83,27 @@ CREATE TABLE IF NOT EXISTS plan_slots (
   outcome_artifact_type TEXT,                -- NULL | 'plan_slot' | 'inbox_item' -- what the last
                                               -- outcome action created, so changing the outcome
                                               -- again can clean up the old side-effect first
-  outcome_artifact_id INTEGER
+  outcome_artifact_id INTEGER,
+  recurring INTEGER NOT NULL DEFAULT 0,
+  lead_reminder_sent INTEGER NOT NULL DEFAULT 0,
+  callback_reminder_sent INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  endpoint TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, endpoint)
 );
 
 CREATE TABLE IF NOT EXISTS calendar_events (

@@ -36,4 +36,38 @@ ensureColumn('inbox_items', 'preferred_time', 'preferred_time TEXT');
 ensureColumn('plan_slots', 'outcome_artifact_type', 'outcome_artifact_type TEXT');
 ensureColumn('plan_slots', 'outcome_artifact_id', 'outcome_artifact_id INTEGER');
 
+// Auth + accounts
+ensureColumn('users', 'password_hash', 'password_hash TEXT');
+ensureColumn('users', 'verified', 'verified INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'verify_token', 'verify_token TEXT');
+ensureColumn('users', 'verify_token_expires', 'verify_token_expires TEXT');
+ensureColumn('users', 'reminder_lead_min', 'reminder_lead_min INTEGER NOT NULL DEFAULT 15');
+ensureColumn('users', 'quiet_start', "quiet_start TEXT NOT NULL DEFAULT '21:00'");
+ensureColumn('users', 'quiet_end', "quiet_end TEXT NOT NULL DEFAULT '07:00'");
+ensureColumn('users', 'notify_email', 'notify_email INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'notify_push', 'notify_push INTEGER NOT NULL DEFAULT 0');
+ensureColumn('users', 'notify_sound', "notify_sound TEXT NOT NULL DEFAULT 'chime'");
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL`);
+
+ensureColumn('inbox_items', 'recurring', 'recurring INTEGER NOT NULL DEFAULT 0');
+ensureColumn('plan_slots', 'recurring', 'recurring INTEGER NOT NULL DEFAULT 0');
+ensureColumn('plan_slots', 'lead_reminder_sent', 'lead_reminder_sent INTEGER NOT NULL DEFAULT 0');
+ensureColumn('plan_slots', 'callback_reminder_sent', 'callback_reminder_sent INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  endpoint TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user_id, endpoint)
+)`);
+
 module.exports = db;

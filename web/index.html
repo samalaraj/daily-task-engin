@@ -10,6 +10,7 @@
     --text:#1c2026; --muted:#6b7280; --accent:#4457e0; --accent2:#3344b8;
     --accent-soft:#eef0fd;
     --good:#1f9d6f; --good-soft:#e6f6ef; --warn:#b4720f; --bad:#d6455a; --bad-soft:#fdeced;
+    --amber:#b4720f; --amber-soft:#fef3e4; --orange:#c25a1f; --orange-soft:#fdeee2;
     --radius:16px; --shadow:0 1px 2px rgba(16,20,30,.04), 0 1px 10px rgba(16,20,30,.03);
   }
   *{box-sizing:border-box;}
@@ -39,17 +40,19 @@
     padding:18px; margin-bottom:14px;
   }
   .card h2{font-size:13px; margin:0 0 12px; color:var(--muted); font-weight:700; letter-spacing:.01em;}
-  input[type=text], input[type=number], input[type=time], input[type=date], select, textarea{
+  input[type=text], input[type=number], input[type=time], input[type=date], input[type=email], input[type=password], select, textarea{
     width:100%; background:#ffffff; border:1.5px solid #c9cedb; color:var(--text);
     border-radius:10px; padding:11px 12px; font-size:15px; margin-bottom:10px;
     font-family:inherit; box-shadow:inset 0 1px 2px rgba(16,20,30,.03);
   }
   input:focus, select:focus, textarea:focus{outline:2px solid var(--accent-soft); border-color:var(--accent);}
   input:disabled{background:var(--panel2); color:var(--muted); border-color:var(--border); box-shadow:none; cursor:not-allowed;}
+  input.err{border-color:var(--bad); outline:2px solid var(--bad-soft);}
   textarea{resize:vertical; min-height:40px;}
   label{font-size:12px; color:var(--muted); font-weight:600; display:block; margin-bottom:5px;}
   .row{display:flex; gap:10px;}
   .row > *{flex:1;}
+  .field-err{font-size:11.5px; color:var(--bad); margin:-6px 0 8px; font-weight:600;}
   button{
     border:none; border-radius:10px; padding:12px 16px; font-size:14px; font-weight:600;
     cursor:pointer; color:#fff; background:var(--accent);
@@ -59,8 +62,10 @@
   button.secondary{background:var(--panel2); color:var(--text); border:1px solid var(--border);}
   button.full{width:100%;}
   button.danger{background:transparent; color:var(--bad); padding:6px 8px; font-weight:600;}
+  button.linklike{background:transparent; color:var(--accent); padding:4px 0; font-weight:600; font-size:13px;}
+  button:disabled{opacity:.5; cursor:not-allowed;}
   .item{
-    display:flex; align-items:flex-start; gap:12px; padding:12px 0;
+    display:flex; align-items:flex-start; gap:10px; padding:12px 0;
     border-bottom:1px solid var(--border);
   }
   .item:last-child{border-bottom:none;}
@@ -75,12 +80,15 @@
   .item .meta{flex:1; min-width:0;}
   .item .meta .t{font-size:15px; word-break:break-word; font-weight:500;}
   .item .meta .d{font-size:12.5px; color:var(--muted); margin-top:3px;}
+  .item .actions{display:flex; flex-direction:column; gap:6px; flex-shrink:0; align-items:flex-end;}
   .update-btn{
-    flex-shrink:0; align-self:flex-start; background:var(--accent-soft); color:var(--accent);
+    flex-shrink:0; background:var(--accent-soft); color:var(--accent);
     border:1.5px solid var(--accent-soft); padding:8px 14px; font-size:12.5px; font-weight:700;
     border-radius:20px;
   }
   .update-btn.resolved{background:var(--panel2); color:var(--text); border-color:var(--border);}
+  .icon-btn{background:transparent; color:var(--muted); padding:4px 6px; font-size:15px; border-radius:8px;}
+  .icon-btn.danger-ic{color:var(--bad);}
   .status-badge{
     display:inline-block; font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:20px;
     margin-top:6px;
@@ -99,6 +107,10 @@
   .rollover-tag{font-size:9.5px; font-weight:700; padding:2px 6px; border-radius:20px; margin-left:6px; white-space:nowrap;}
   .rollover-tag.r1{background:#fef3e4; color:#b4720f;}
   .rollover-tag.r2{background:var(--bad-soft); color:var(--bad);}
+  .age-tag{font-size:9.5px; font-weight:700; padding:2px 6px; border-radius:20px; margin-left:6px; white-space:nowrap;}
+  .age-tag.aging{background:var(--amber-soft); color:var(--amber);}
+  .age-tag.overdue{background:var(--orange-soft); color:var(--orange);}
+  .age-tag.stale{background:var(--bad-soft); color:var(--bad);}
   .outcome-panel{margin-top:10px; padding-top:10px; border-top:1px dashed var(--border);}
   .outcome-panel .tag-row button{font-size:12px; padding:8px 4px;}
   .outcome-panel input[type=text]{margin-bottom:6px;}
@@ -109,16 +121,16 @@
     position:fixed; bottom:0; left:0; right:0; z-index:20;
     background:rgba(255,255,255,.94); backdrop-filter:blur(10px);
     border-top:1px solid var(--border);
-    display:flex; padding:8px 10px calc(8px + env(safe-area-inset-bottom));
-    gap:4px;
+    display:flex; padding:8px 6px calc(8px + env(safe-area-inset-bottom));
+    gap:2px;
   }
   nav button{
-    flex:1; background:transparent; color:var(--muted); font-size:11px; font-weight:600;
-    display:flex; flex-direction:column; align-items:center; gap:3px; padding:7px 2px;
+    flex:1; background:transparent; color:var(--muted); font-size:10px; font-weight:600;
+    display:flex; flex-direction:column; align-items:center; gap:3px; padding:7px 1px;
     border-radius:12px;
   }
   nav button.active{color:var(--accent); background:var(--accent-soft);}
-  nav .ic{font-size:18px;}
+  nav .ic{font-size:17px;}
   .tag-row{display:flex; gap:8px; margin-bottom:10px;}
   .tag-row button{flex:1; background:var(--panel2); color:var(--muted); border:1px solid var(--border); padding:9px; font-size:13px; font-weight:600;}
   .tag-row button.sel{background:var(--accent); color:#fff; border-color:var(--accent);}
@@ -132,10 +144,55 @@
   .install-tip{font-size:12.5px; color:var(--muted); line-height:1.6;}
   .field-hint{font-size:12px; color:var(--muted); line-height:1.5; margin:-4px 0 10px;}
   .time-hint{font-size:11px; color:var(--muted); font-weight:600; margin:-6px 0 8px;}
+  .mic-row{display:flex; gap:8px; align-items:stretch;}
+  .mic-row input{flex:1; margin-bottom:0;}
+  .mic-btn{flex-shrink:0; width:46px; background:var(--panel2); color:var(--text); border:1.5px solid #c9cedb; font-size:18px; border-radius:10px;}
+  .mic-btn.listening{background:var(--bad); color:#fff; border-color:var(--bad);}
+  .toggle-row{display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border);}
+  .toggle-row:last-child{border-bottom:none;}
+  .toggle-row .lbl{font-size:14px; font-weight:500;}
+  .toggle-row .sub{font-size:12px; color:var(--muted); margin-top:2px;}
+  .switch{position:relative; width:44px; height:26px; flex-shrink:0;}
+  .switch input{position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer;}
+  .switch .track{position:absolute; inset:0; background:var(--panel2); border:1px solid var(--border); border-radius:20px; transition:.15s;}
+  .switch .knob{position:absolute; top:2px; left:2px; width:20px; height:20px; background:#fff; border-radius:50%; box-shadow:0 1px 3px rgba(0,0,0,.2); transition:.15s;}
+  .switch input:checked + .track{background:var(--accent); border-color:var(--accent);}
+  .switch input:checked + .track + .knob{transform:translateX(18px);}
+  .auth-wrap{min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;}
+  .auth-card{max-width:380px; width:100%;}
+  .auth-tabs{display:flex; gap:8px; margin-bottom:16px;}
+  .auth-tabs button{flex:1; background:var(--panel2); color:var(--muted); border:1px solid var(--border);}
+  .auth-tabs button.sel{background:var(--accent); color:#fff; border-color:var(--accent);}
+  .msg-box{font-size:13px; padding:10px 12px; border-radius:10px; margin-bottom:12px; line-height:1.5;}
+  .msg-box.info{background:var(--accent-soft); color:var(--accent2);}
+  .msg-box.error{background:var(--bad-soft); color:var(--bad);}
+  .search-result{font-size:11px; color:var(--muted); font-weight:600;}
 </style>
 </head>
 <body>
 
+<div id="authScreen" class="auth-wrap hidden">
+  <div class="card auth-card">
+    <h1 style="font-size:19px;margin:0 0 4px;">PlanAhead</h1>
+    <p class="field-hint" style="margin-bottom:16px;">Your day, planned for you.</p>
+    <div id="claimNotice" class="msg-box info hidden"></div>
+    <div id="authMsg" class="msg-box hidden"></div>
+    <div class="auth-tabs" id="authTabs">
+      <button data-mode="login" class="sel">Log in</button>
+      <button data-mode="signup">Sign up</button>
+    </div>
+    <div id="authFormFields">
+      <label>Email</label>
+      <input type="email" id="authEmail" placeholder="you@example.com">
+      <label>Password</label>
+      <input type="password" id="authPassword" placeholder="At least 4 characters">
+    </div>
+    <button class="full" id="authSubmitBtn" onclick="submitAuth()">Log in</button>
+    <button class="linklike full" style="text-align:center;margin-top:8px;" onclick="resendVerification()">Resend verification email</button>
+  </div>
+</div>
+
+<div id="appRoot" class="hidden">
 <header>
   <div>
     <h1>PlanAhead</h1>
@@ -146,17 +203,27 @@
 
 <main>
 
-  <section id="tab-inbox">
+  <section id="tab-create">
     <div class="card">
-      <h2>Add to Inbox</h2>
+      <h2>Create Task</h2>
       <div class="tag-row" id="typeRow">
         <button data-type="task" class="sel">Task</button>
         <button data-type="meeting">Meeting</button>
         <button data-type="followup">Follow-up</button>
       </div>
-      <input type="text" id="newText" placeholder="What is it?">
+      <label>What is it?</label>
+      <div class="mic-row" style="margin-bottom:10px;">
+        <input type="text" id="newText" placeholder="What is it?" style="margin-bottom:0;">
+        <button class="mic-btn hidden" id="micBtn" onclick="toggleVoice()" title="Speak instead of typing">🎤</button>
+      </div>
+      <label>Date</label>
+      <input type="date" id="newDate">
       <div class="row">
-        <div><label>Duration (min)</label><input type="number" id="newDur" value="30" min="5" step="5"></div>
+        <div><label>From (optional)</label><input type="time" id="newFrom"></div>
+        <div><label>To (optional)</label><input type="time" id="newTo"></div>
+      </div>
+      <div id="timeErr" class="field-err hidden">That time has already passed today — pick a later time.</div>
+      <div class="row">
         <div>
           <label>Priority</label>
           <select id="newPri">
@@ -165,130 +232,249 @@
             <option value="3">Low</option>
           </select>
         </div>
+        <div style="display:flex;align-items:flex-end;padding-bottom:10px;">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--text);font-weight:500;">
+            <input type="checkbox" id="newRecurring" style="width:auto;margin:0;"> Repeat daily
+          </label>
+        </div>
       </div>
-      <label>Schedule for (optional)</label>
-      <div class="row">
-        <input type="date" id="newDate">
-        <input type="time" id="newTime">
-      </div>
-      <p class="field-hint">Leave blank to drop it in the general backlog — it's picked up the very next time you generate a plan. Pick a date to have it wait until that day instead; add a time too if it needs to land at/after a specific time that day (e.g. "call back at 3pm").</p>
+      <p class="field-hint">Leave the time blank and it's placed in the first free gap that day, by priority. Give both From and To for something at a fixed time — the duration is worked out for you.</p>
       <button class="full" onclick="addInboxItem()">Add</button>
     </div>
     <div class="card">
-      <h2>Inbox (unscheduled)</h2>
-      <p class="field-hint">Items here do nothing on their own. Tap <strong>Generate Tomorrow's Plan</strong> on the Plan tab (normally your 8&nbsp;pm routine) to turn them into actual time slots for the next day — unless you gave an item a later date above, in which case it waits here until then.</p>
+      <h2>Find anything</h2>
+      <input type="text" id="searchBox" placeholder="Search tasks, past or future…" oninput="onSearchInput()">
+      <div id="searchResults"></div>
+    </div>
+    <div class="card" id="backlogCard">
+      <h2>Waiting (not yet on a day)</h2>
+      <p class="field-hint">These have no fixed slot yet — they're picked up automatically once there's room, or you can give them a date above.</p>
       <div id="inboxList"></div>
     </div>
   </section>
 
   <section id="tab-plan" class="hidden">
     <div class="card">
-      <h2>Work Window</h2>
-      <div class="row">
-        <div><label>Start</label><input type="time" id="workStart" value="09:00" onchange="renderTimeHint('workStart','workStartHint')"><div class="time-hint" id="workStartHint">9:00 AM</div></div>
-        <div><label>End</label><input type="time" id="workEnd" value="18:00" onchange="renderTimeHint('workEnd','workEndHint')"><div class="time-hint" id="workEndHint">6:00 PM</div></div>
+      <div class="row" style="margin-bottom:10px;">
+        <button class="secondary" style="flex:1;" onclick="shiftPlanDate(-1)">◀ Prev</button>
+        <button class="secondary" style="flex:1;" onclick="shiftPlanDate(1)">Next ▶</button>
       </div>
-      <div class="row">
-        <div><label>Lunch start</label><input type="time" id="lunchStart" value="13:00" onchange="renderTimeHint('lunchStart','lunchStartHint')"><div class="time-hint" id="lunchStartHint">1:00 PM</div></div>
-        <div><label>Lunch (min)</label><input type="number" id="lunchDur" value="45" min="0" step="5"></div>
-      </div>
-      <div class="row" style="margin-top:4px;">
-        <button class="secondary" style="flex:1;" onclick="saveWorkHours()">Save hours</button>
-        <button style="flex:1.4;" onclick="generatePlan()">Generate Tomorrow's Plan</button>
-      </div>
-    </div>
-    <div class="card">
-      <h2 id="planHeading">Tomorrow's Schedule (edit freely)</h2>
+      <h2 id="planHeading">Plan</h2>
       <div id="planList"></div>
       <div class="fab-add">
-        <button class="secondary full" onclick="addManualSlot('plan')">+ Add something not in your Inbox</button>
+        <button class="secondary full" onclick="addManualSlot()">+ Add new item</button>
       </div>
-      <p class="field-hint" style="margin-top:8px;">For a last-minute item you want on this schedule without going through Inbox first — it adds a blank slot you can type straight into.</p>
+      <p class="field-hint" style="margin-top:8px;">For a last-minute item on this day's schedule without going through Create Task first.</p>
     </div>
   </section>
 
   <section id="tab-today" class="hidden">
     <div class="card">
       <h2>Today's Schedule</h2>
+      <div id="todayStat" class="field-hint"></div>
       <div id="todayNotice" class="hidden comment-note" style="margin-bottom:10px;"></div>
       <div id="todayList"></div>
     </div>
     <div class="card">
       <button class="full" onclick="closeOutDay()">Close out day &amp; roll over unfinished</button>
-      <p class="install-tip">Tap when you're done for the day. Anything not marked done moves back to your Inbox for tonight's plan.</p>
+      <p class="install-tip">Tap when you're done for the day. Anything not marked done moves back to your backlog for tonight's sweep.</p>
     </div>
   </section>
 
   <section id="tab-history" class="hidden">
     <div class="card">
-      <h2>Last 14 days</h2>
+      <h2>Last 60 days</h2>
       <div id="historyList"></div>
     </div>
+  </section>
+
+  <section id="tab-settings" class="hidden">
     <div class="card">
-      <h2>Engine connection</h2>
-      <p class="install-tip" id="apiInfo"></p>
+      <h2>Account</h2>
+      <p class="install-tip" id="accountInfo"></p>
+      <button class="secondary full" onclick="logout()">Log out</button>
+    </div>
+    <div class="card">
+      <h2>Work Window</h2>
+      <div class="row">
+        <div><label>Start</label><input type="time" id="workStart" onchange="renderTimeHint('workStart','workStartHint')"><div class="time-hint" id="workStartHint"></div></div>
+        <div><label>End</label><input type="time" id="workEnd" onchange="renderTimeHint('workEnd','workEndHint')"><div class="time-hint" id="workEndHint"></div></div>
+      </div>
+      <div class="row">
+        <div><label>Lunch start</label><input type="time" id="lunchStart" onchange="renderTimeHint('lunchStart','lunchStartHint')"><div class="time-hint" id="lunchStartHint"></div></div>
+        <div><label>Lunch (min)</label><input type="number" id="lunchDur" min="0" step="5"></div>
+      </div>
+      <button class="full" onclick="saveWorkHours()">Save hours</button>
+    </div>
+    <div class="card">
+      <h2>Reminders</h2>
+      <div class="toggle-row">
+        <div><div class="lbl">Push notifications</div><div class="sub">Browser &amp; mobile, once enabled on this device</div></div>
+        <label class="switch"><input type="checkbox" id="notifyPush" onchange="onNotifyPushToggle()"><div class="track"></div><div class="knob"></div></label>
+      </div>
+      <div class="toggle-row">
+        <div><div class="lbl">Email reminders</div><div class="sub" id="emailSub"></div></div>
+        <label class="switch"><input type="checkbox" id="notifyEmail" onchange="saveNotifySettings()"><div class="track"></div><div class="knob"></div></label>
+      </div>
+      <label style="margin-top:12px;">Remind me before a task starts</label>
+      <select id="reminderLead" onchange="saveNotifySettings()">
+        <option value="5">5 minutes before</option>
+        <option value="15">15 minutes before</option>
+        <option value="30">30 minutes before</option>
+      </select>
+      <div class="row">
+        <div><label>Quiet hours start</label><input type="time" id="quietStart" onchange="saveNotifySettings()"></div>
+        <div><label>Quiet hours end</label><input type="time" id="quietEnd" onchange="saveNotifySettings()"></div>
+      </div>
+      <label>Notification sound</label>
+      <select id="notifySound" onchange="saveNotifySettings()">
+        <option value="chime">Chime</option>
+        <option value="bell">Bell</option>
+        <option value="none">Silent (visual only)</option>
+      </select>
+      <button class="secondary full" style="margin-top:6px;" onclick="sendTestPush()">Send test push</button>
+      <p class="field-hint" style="margin-top:8px;" id="pushNote"></p>
     </div>
   </section>
 
 </main>
 
 <nav>
-  <button data-tab="inbox" class="active" onclick="showTab('inbox')"><span class="ic">📥</span>Inbox</button>
+  <button data-tab="create" class="active" onclick="showTab('create')"><span class="ic">📝</span>Create</button>
   <button data-tab="plan" onclick="showTab('plan')"><span class="ic">🗓️</span>Plan</button>
   <button data-tab="today" onclick="showTab('today')"><span class="ic">✅</span>Today</button>
   <button data-tab="history" onclick="showTab('history')"><span class="ic">📊</span>History</button>
+  <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>Settings</button>
 </nav>
+</div>
 
 <script>
 /* ---------- config ---------- */
 const API_BASE = (new URLSearchParams(location.search).get('api'))
-  || (['localhost', '127.0.0.1'].includes(location.hostname) ? 'http://localhost:4100' : ''); // '' = same origin (production: API served alongside the UI)
-const IDS_KEY = 'daily_planner_ids_v1';
+  || (['localhost', '127.0.0.1'].includes(location.hostname) ? 'http://localhost:4100' : '');
+const LEGACY_IDS_KEY = 'daily_planner_ids_v1';
+const SESSION_KEY = 'planahead_session_v2';
 
 /* ---------- tiny API client ---------- */
+let authToken = null;
 async function api(method, path, body) {
-  const res = await fetch(API_BASE + path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined
-  });
+  const headers = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+  const res = await fetch(API_BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
   return data;
 }
 
-let ids = null; // { orgId, userId }
 let currentUser = null;
 
+/* ---------- auth screen ---------- */
+let authMode = 'login';
+document.getElementById('authTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  authMode = b.dataset.mode;
+  document.querySelectorAll('#authTabs button').forEach(x => x.classList.toggle('sel', x === b));
+  document.getElementById('authSubmitBtn').textContent = authMode === 'login' ? 'Log in' : 'Sign up';
+  hideAuthMsg();
+});
+function showAuthMsg(text, isError) {
+  const el = document.getElementById('authMsg');
+  el.textContent = text;
+  el.className = 'msg-box ' + (isError ? 'error' : 'info');
+  el.classList.remove('hidden');
+}
+function hideAuthMsg() { document.getElementById('authMsg').classList.add('hidden'); }
+
+async function submitAuth() {
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  if (!email || !password) return showAuthMsg('Enter an email and password.', true);
+  try {
+    if (authMode === 'signup') {
+      const r = await api('POST', '/auth/signup', { email, password });
+      showAuthMsg(r.message, false);
+    } else {
+      const r = await api('POST', '/auth/login', { email, password });
+      authToken = r.token;
+      currentUser = r.user;
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ token: r.token, user: r.user }));
+      enterApp();
+    }
+  } catch (e) { showAuthMsg(e.message, true); }
+}
+async function resendVerification() {
+  const email = document.getElementById('authEmail').value.trim();
+  if (!email) return showAuthMsg('Enter your email above first.', true);
+  try {
+    const r = await api('POST', '/auth/resend-verification', { email });
+    showAuthMsg(r.message, false);
+  } catch (e) { showAuthMsg(e.message, true); }
+}
+
+/* "claim" an existing pre-login account so its data isn't orphaned */
+function showClaimNotice(legacyIds) {
+  const el = document.getElementById('claimNotice');
+  el.innerHTML = `You already have data on this device. <button class="linklike" onclick="startClaim()">Set up sign-in to keep it</button> — otherwise signing up/in starts a fresh, separate account.`;
+  el.classList.remove('hidden');
+  window.__legacyIds = legacyIds;
+}
+async function startClaim() {
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  if (!email || !password) return showAuthMsg('Enter the email and password you want to use, then tap "Set up sign-in to keep it" again.', true);
+  try {
+    const r = await api('POST', '/auth/claim', { ...window.__legacyIds, email, password });
+    showAuthMsg(r.message, false);
+  } catch (e) { showAuthMsg(e.message, true); }
+}
+
+function logout() {
+  if (authToken) api('POST', '/auth/logout', {}).catch(() => {});
+  localStorage.removeItem(SESSION_KEY);
+  authToken = null; currentUser = null;
+  location.reload();
+}
+
 async function bootstrap() {
-  const saved = localStorage.getItem(IDS_KEY);
+  const saved = localStorage.getItem(SESSION_KEY);
   if (saved) {
-    ids = JSON.parse(saved);
+    const parsed = JSON.parse(saved);
+    authToken = parsed.token;
     try {
-      currentUser = await api('GET', `/orgs/${ids.orgId}/users`).then(list => list.find(u => u.id === ids.userId));
-      if (currentUser) return setConn(true);
-    } catch (e) { /* fall through to re-create */ }
+      currentUser = await api('GET', '/auth/me');
+      return enterApp();
+    } catch (e) {
+      localStorage.removeItem(SESSION_KEY);
+      authToken = null;
+    }
   }
-  const org = await api('POST', '/orgs', { name: 'Personal' });
-  const user = await api('POST', `/orgs/${org.id}/users`, { name: 'Me' });
-  ids = { orgId: org.id, userId: user.id };
-  currentUser = user;
-  localStorage.setItem(IDS_KEY, JSON.stringify(ids));
+  const legacy = localStorage.getItem(LEGACY_IDS_KEY);
+  if (legacy) showClaimNotice(JSON.parse(legacy));
+  document.getElementById('authScreen').classList.remove('hidden');
+}
+
+function enterApp() {
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('appRoot').classList.remove('hidden');
   setConn(true);
+  loadSettingsIntoForm();
+  renderInbox();
+  setupVoice();
+  setupPushUi();
 }
 
 function setConn(ok) {
   const el = document.getElementById('connState');
   el.className = ok ? 'ok' : 'bad';
-  el.textContent = ok ? `connected · engine @ ${API_BASE}` : `cannot reach engine @ ${API_BASE}`;
-  document.getElementById('apiInfo').textContent =
-    `This app talks to the Daily Task Engine at ${API_BASE}. If that's unreachable (e.g. the backend isn't running, or isn't deployed anywhere permanent yet), nothing here will load.`;
+  el.textContent = ok ? 'connected' : 'cannot reach engine';
+  document.getElementById('accountInfo').textContent = currentUser ? `Signed in as ${currentUser.email}` : '';
 }
 
 /* ---------- date helpers ---------- */
 function todayStr(d = new Date()) { return d.toISOString().slice(0, 10); }
-function tomorrowStr() { const d = new Date(); d.setDate(d.getDate() + 1); return todayStr(d); }
+function addDaysToStr(s, n) { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return todayStr(d); }
 function fmtDateNice(s) {
   const d = new Date(s + 'T00:00:00');
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -296,11 +482,6 @@ function fmtDateNice(s) {
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-// Always render "HH:MM" as an explicit 12-hour "h:mm AM/PM" string. This is
-// deliberately NOT left to the native <input type="time">'s own display,
-// because that renders 24-hour or 12-hour depending on the browser/OS
-// locale of whoever is looking at it — on some devices "12:30" showed with
-// no AM/PM at all, which is genuinely ambiguous (noon vs midnight-ish).
 function fmtTime12(hhmm) {
   if (!hhmm) return '';
   const [hStr, mStr] = hhmm.split(':');
@@ -309,6 +490,8 @@ function fmtTime12(hhmm) {
   h = h % 12; if (h === 0) h = 12;
   return `${h}:${mStr} ${ampm}`;
 }
+function minutesNow() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+function timeToMinLocal(t) { const [h, m] = t.split(':').map(Number); return h * 60 + m; }
 
 /* ---------- header ---------- */
 function refreshHeader() {
@@ -318,67 +501,184 @@ function refreshHeader() {
 
 /* ---------- tabs ---------- */
 function showTab(name) {
-  ['inbox', 'plan', 'today', 'history'].forEach(t => {
+  ['create', 'plan', 'today', 'history', 'settings'].forEach(t => {
     document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
   });
   document.querySelectorAll('nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === name);
   });
-  if (name === 'inbox') renderInbox();
-  if (name === 'plan') { loadWorkHoursIntoForm(); renderPlan(); }
+  if (name === 'create') renderInbox();
+  if (name === 'plan') renderPlan();
   if (name === 'today') renderToday();
   if (name === 'history') renderHistory();
+  if (name === 'settings') loadSettingsIntoForm();
 }
 
-/* ---------- inbox ---------- */
+/* ---------- create task ---------- */
 let selectedType = 'task';
 document.getElementById('typeRow').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   selectedType = b.dataset.type;
   document.querySelectorAll('#typeRow button').forEach(x => x.classList.toggle('sel', x === b));
 });
+document.getElementById('newDate').value = todayStr();
+
+function validateTaskTime() {
+  const date = document.getElementById('newDate').value;
+  const from = document.getElementById('newFrom').value;
+  const errEl = document.getElementById('timeErr');
+  const fromEl = document.getElementById('newFrom');
+  if (date === todayStr() && from && timeToMinLocal(from) <= minutesNow()) {
+    errEl.classList.remove('hidden');
+    fromEl.classList.add('err');
+    return false;
+  }
+  errEl.classList.add('hidden');
+  fromEl.classList.remove('err');
+  return true;
+}
+document.getElementById('newFrom').addEventListener('change', validateTaskTime);
+document.getElementById('newDate').addEventListener('change', validateTaskTime);
 
 async function addInboxItem() {
   const text = document.getElementById('newText').value.trim();
   if (!text) return;
-  const dur = Math.max(5, parseInt(document.getElementById('newDur').value || '30', 10));
+  if (!validateTaskTime()) return;
+  const date = document.getElementById('newDate').value || null;
+  const from = document.getElementById('newFrom').value || null;
+  const to = document.getElementById('newTo').value || null;
+  let duration_min = 30;
+  if (from && to) duration_min = Math.max(5, timeToMinLocal(to) - timeToMinLocal(from));
   const pri = parseInt(document.getElementById('newPri').value, 10);
-  const scheduled_for = document.getElementById('newDate').value || null;
-  const preferred_time = document.getElementById('newTime').value || null;
-  await api('POST', `/users/${ids.userId}/inbox`, { text, type: selectedType, duration_min: dur, priority: pri, scheduled_for, preferred_time });
+  const recurring = document.getElementById('newRecurring').checked ? 1 : 0;
+  await api('POST', `/users/${currentUser.id}/inbox`, {
+    text, type: selectedType, duration_min, priority: pri,
+    scheduled_for: date, preferred_time: from, recurring
+  });
   document.getElementById('newText').value = '';
-  document.getElementById('newDate').value = '';
-  document.getElementById('newTime').value = '';
+  document.getElementById('newFrom').value = '';
+  document.getElementById('newTo').value = '';
+  document.getElementById('newRecurring').checked = false;
   renderInbox();
 }
 
 async function removeInboxItem(id) {
+  if (!confirm('Delete this task?')) return;
   await api('DELETE', `/inbox/${id}`);
   renderInbox();
 }
 
+function ageTier(createdAt) {
+  const created = new Date(createdAt.replace(' ', 'T') + 'Z');
+  const days = Math.floor((Date.now() - created.getTime()) / 86400000);
+  if (days >= 14) return { tier: 3, label: 'stale', days };
+  if (days >= 7) return { tier: 2, label: 'overdue', days };
+  if (days >= 3) return { tier: 1, label: 'aging', days };
+  return { tier: 0, label: null, days };
+}
+function ageTagHtml(createdAt) {
+  const a = ageTier(createdAt);
+  if (!a.label) return '';
+  return `<span class="age-tag ${a.label}">waiting ${a.days}d</span>`;
+}
+
+let editingInboxId = null;
 async function renderInbox() {
   const el = document.getElementById('inboxList');
-  const items = await api('GET', `/users/${ids.userId}/inbox`);
-  if (!items.length) { el.innerHTML = '<div class="empty">Inbox is empty. Add tasks, meetings or follow-ups as they come up.</div>'; return; }
+  const items = await api('GET', `/users/${currentUser.id}/inbox`);
+  items.sort((a, b) => ageTier(b.created_at).tier - ageTier(a.created_at).tier || a.priority - b.priority);
+  if (!items.length) { el.innerHTML = '<div class="empty">Nothing waiting — everything has a day.</div>'; return; }
   el.innerHTML = items.map(i => `
     <div class="item ${priorityClass(i.priority)}">
       <span class="badge b-${i.type}">${i.type === 'followup' ? 'follow-up' : i.type}</span>
       <div class="meta">
-        <div class="t">${escapeHtml(i.text)}</div>
-        <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.scheduled_for ? ` · waiting for ${fmtDateNice(i.scheduled_for)}${i.preferred_time ? ` at ${fmtTime12(i.preferred_time)}` : ''}` : ''}${rolloverTag(i.rollover_count)}</div>
-        ${i.comment ? `<div class="comment-note">📝 ${escapeHtml(i.comment)}</div>` : ''}
+        ${editingInboxId === i.id ? `
+          <input type="text" id="editInboxText-${i.id}" value="${escapeHtml(i.text)}">
+          <div class="row">
+            <input type="date" id="editInboxDate-${i.id}" value="${i.scheduled_for || ''}">
+            <input type="time" id="editInboxTime-${i.id}" value="${i.preferred_time || ''}">
+          </div>
+          <div class="row">
+            <button onclick="saveInboxEdit(${i.id})">Save</button>
+            <button class="secondary" onclick="editingInboxId=null;renderInbox()">Cancel</button>
+          </div>
+        ` : `
+          <div class="t">${escapeHtml(i.text)}</div>
+          <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.scheduled_for ? ` · waiting for ${fmtDateNice(i.scheduled_for)}${i.preferred_time ? ` at ${fmtTime12(i.preferred_time)}` : ''}` : ''}${rolloverTag(i.rollover_count)}${ageTagHtml(i.created_at)}${i.recurring ? '<span class="badge b-task" style="margin-left:6px;">repeats daily</span>' : ''}</div>
+          ${i.comment ? `<div class="comment-note">📝 ${escapeHtml(i.comment)}</div>` : ''}
+        `}
       </div>
-      <button class="danger" onclick="removeInboxItem(${i.id})">✕</button>
+      ${editingInboxId === i.id ? '' : `
+        <div class="actions">
+          <button class="icon-btn" onclick="editingInboxId=${i.id};renderInbox()">✎</button>
+          <button class="icon-btn danger-ic" onclick="removeInboxItem(${i.id})">✕</button>
+        </div>
+      `}
     </div>
   `).join('');
 }
+async function saveInboxEdit(id) {
+  const text = document.getElementById(`editInboxText-${id}`).value.trim();
+  const scheduled_for = document.getElementById(`editInboxDate-${id}`).value || null;
+  const preferred_time = document.getElementById(`editInboxTime-${id}`).value || null;
+  await api('PATCH', `/inbox/${id}`, { text, scheduled_for, preferred_time });
+  editingInboxId = null;
+  renderInbox();
+}
 
-/* ---------- plan: work hours ---------- */
+/* ---------- search ---------- */
+let searchDebounce = null;
+function onSearchInput() {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(runSearch, 250);
+}
+async function runSearch() {
+  const q = document.getElementById('searchBox').value.trim();
+  const el = document.getElementById('searchResults');
+  const backlogCard = document.getElementById('backlogCard');
+  if (!q) { el.innerHTML = ''; backlogCard.classList.remove('hidden'); return; }
+  backlogCard.classList.add('hidden');
+  const r = await api('GET', `/users/${currentUser.id}/search?q=${encodeURIComponent(q)}`);
+  const rows = [
+    ...r.inbox.map(i => ({ text: i.text, when: i.scheduled_for ? fmtDateNice(i.scheduled_for) : 'backlog (no date yet)' })),
+    ...r.slots.map(s => ({ text: s.text, when: `${fmtDateNice(s.plan_date)} · ${fmtTime12(s.start_time)} · ${s.status}` }))
+  ];
+  if (!rows.length) { el.innerHTML = '<div class="empty">No matches.</div>'; return; }
+  el.innerHTML = rows.map(r => `<div class="item"><div class="meta"><div class="t">${escapeHtml(r.text)}</div><div class="search-result">${escapeHtml(r.when)}</div></div></div>`).join('');
+}
+
+/* ---------- voice input (Stage 1: transcription only) ---------- */
+let recognition = null;
+let listening = false;
+function setupVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = document.getElementById('micBtn');
+  if (!SR) { btn.classList.add('hidden'); return; }
+  btn.classList.remove('hidden');
+  recognition = new SR();
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.onresult = (e) => {
+    let transcript = '';
+    for (let i = 0; i < e.results.length; i++) transcript += e.results[i][0].transcript;
+    document.getElementById('newText').value = transcript;
+  };
+  recognition.onend = () => { listening = false; btn.classList.remove('listening'); };
+  recognition.onerror = () => { listening = false; btn.classList.remove('listening'); };
+}
+function toggleVoice() {
+  if (!recognition) return;
+  const btn = document.getElementById('micBtn');
+  if (listening) { recognition.stop(); listening = false; btn.classList.remove('listening'); return; }
+  try { recognition.lang = navigator.language || 'en-IN'; recognition.start(); listening = true; btn.classList.add('listening'); }
+  catch (e) { /* already running, ignore */ }
+}
+
+/* ---------- settings ---------- */
 function renderTimeHint(inputId, hintId) {
   document.getElementById(hintId).textContent = fmtTime12(document.getElementById(inputId).value);
 }
-function loadWorkHoursIntoForm() {
+function loadSettingsIntoForm() {
   if (!currentUser) return;
   document.getElementById('workStart').value = currentUser.work_start;
   document.getElementById('workEnd').value = currentUser.work_end;
@@ -387,65 +687,146 @@ function loadWorkHoursIntoForm() {
   renderTimeHint('workStart', 'workStartHint');
   renderTimeHint('workEnd', 'workEndHint');
   renderTimeHint('lunchStart', 'lunchStartHint');
+  document.getElementById('notifyPush').checked = !!currentUser.notify_push;
+  document.getElementById('notifyEmail').checked = !!currentUser.notify_email;
+  document.getElementById('emailSub').textContent = currentUser.email ? `Sent to ${currentUser.email}` : '';
+  document.getElementById('reminderLead').value = String(currentUser.reminder_lead_min || 15);
+  document.getElementById('quietStart').value = currentUser.quiet_start || '21:00';
+  document.getElementById('quietEnd').value = currentUser.quiet_end || '07:00';
+  document.getElementById('notifySound').value = currentUser.notify_sound || 'chime';
 }
 async function saveWorkHours() {
-  currentUser = await api('PATCH', `/users/${ids.userId}`, {
+  currentUser = await api('PATCH', `/users/${currentUser.id}`, {
     work_start: document.getElementById('workStart').value,
     work_end: document.getElementById('workEnd').value,
     lunch_start: document.getElementById('lunchStart').value,
     lunch_dur_min: parseInt(document.getElementById('lunchDur').value || '45', 10)
   });
 }
-
-/* ---------- plan generation ---------- */
-async function generatePlan() {
-  await saveWorkHours();
-  const date = tomorrowStr();
-  await api('POST', `/users/${ids.userId}/plans/generate`, { plan_date: date });
-  await renderInbox();
-  renderPlan();
-  showTab('plan');
+async function saveNotifySettings() {
+  currentUser = await api('PATCH', `/users/${currentUser.id}`, {
+    notify_email: document.getElementById('notifyEmail').checked ? 1 : 0,
+    reminder_lead_min: parseInt(document.getElementById('reminderLead').value, 10),
+    quiet_start: document.getElementById('quietStart').value,
+    quiet_end: document.getElementById('quietEnd').value,
+    notify_sound: document.getElementById('notifySound').value
+  });
+  const saved = JSON.parse(localStorage.getItem(SESSION_KEY));
+  saved.user = currentUser;
+  localStorage.setItem(SESSION_KEY, JSON.stringify(saved));
 }
+
+/* ---------- push notifications ---------- */
+function urlBase64ToUint8Array(base64url) {
+  const padding = '='.repeat((4 - base64url.length % 4) % 4);
+  const base64 = (base64url + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+function setupPushUi() {
+  const note = document.getElementById('pushNote');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    note.textContent = 'Push notifications aren’t supported in this browser. On iPhone, add PlanAhead to your Home Screen first, then push works from there.';
+  } else {
+    note.textContent = '';
+  }
+}
+async function onNotifyPushToggle() {
+  const on = document.getElementById('notifyPush').checked;
+  if (!on) {
+    currentUser = await api('PATCH', `/users/${currentUser.id}`, { notify_push: 0 });
+    return;
+  }
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Push not supported in this browser.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Notification permission was not granted.');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const { key } = await api('GET', `/users/${currentUser.id}/vapid-public-key`);
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) });
+    const json = sub.toJSON();
+    await api('POST', `/users/${currentUser.id}/push-subscriptions`, { endpoint: json.endpoint, keys: json.keys });
+    currentUser = await api('PATCH', `/users/${currentUser.id}`, { notify_push: 1 });
+  } catch (e) {
+    document.getElementById('notifyPush').checked = false;
+    alert('Could not enable push: ' + e.message);
+  }
+}
+async function sendTestPush() {
+  try {
+    const r = await api('POST', `/users/${currentUser.id}/test-push`, {});
+    alert(`Sent to ${r.sent} of ${r.total} device(s).`);
+  } catch (e) { alert(e.message); }
+}
+
+/* ---------- plan ---------- */
+let planDate = todayStr();
+function shiftPlanDate(n) { planDate = addDaysToStr(planDate, n); renderPlan(); }
 
 async function addManualSlot() {
-  const date = tomorrowStr();
-  await api('POST', `/users/${ids.userId}/plans/${date}/slots`, { text: 'New item', type: 'task', start_time: currentUser.work_start });
+  await api('POST', `/users/${currentUser.id}/plans/${planDate}/slots`, { text: 'New item', type: 'task', start_time: currentUser.work_start });
   renderPlan();
 }
 
+let editingSlotId = null;
 async function renderPlan() {
-  const date = tomorrowStr();
-  document.getElementById('planHeading').textContent = `Plan for ${fmtDateNice(date)}`;
+  document.getElementById('planHeading').textContent =
+    (planDate === todayStr() ? 'Today — ' : '') + fmtDateNice(planDate);
   const el = document.getElementById('planList');
   let plan;
-  try { plan = await api('GET', `/users/${ids.userId}/plans/${date}`); }
-  catch (e) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
-  if (!plan.slots.length) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
+  try { plan = await api('GET', `/users/${currentUser.id}/plans/${planDate}`); }
+  catch (e) { el.innerHTML = '<div class="empty">Nothing on this day yet — add a task with this date, or add an item below.</div>'; return; }
+  if (!plan.slots.length) { el.innerHTML = '<div class="empty">Nothing on this day yet.</div>'; return; }
   el.innerHTML = plan.slots.map(s => `
     <div class="item ${s.origin === 'calendar' ? '' : priorityClass(s.priority)}">
-      <div style="width:108px;flex-shrink:0;">
-        <input type="time" class="slot-time" style="width:108px;background:transparent;border:none;color:var(--accent);font-weight:700;font-size:13px;padding:0;margin:0;"
-          value="${s.start_time}" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'start_time',this.value)">
-        <div style="font-size:10.5px;color:var(--muted);font-weight:600;">${fmtTime12(s.start_time)}</div>
-      </div>
-      <div class="meta">
-        <input type="text" value="${escapeHtml(s.text)}" style="margin-bottom:4px;" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'text',this.value)">
-        <div class="d">
-          <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
-          ends ${fmtTime12(s.end_time)}
-          ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
-          ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
+      ${editingSlotId === s.id ? `
+        <div class="meta">
+          <div class="row">
+            <input type="time" id="editSlotStart-${s.id}" value="${s.start_time}">
+            <input type="time" id="editSlotEnd-${s.id}" value="${s.end_time}">
+          </div>
+          <input type="text" id="editSlotText-${s.id}" value="${escapeHtml(s.text)}">
+          <div class="row">
+            <button onclick="saveSlotEdit(${s.id})">Save</button>
+            <button class="secondary" onclick="editingSlotId=null;renderPlan()">Cancel</button>
+          </div>
         </div>
-      </div>
-      ${s.origin === 'calendar' ? '' : `<button class="danger" onclick="removeSlot(${s.id})">✕</button>`}
+      ` : `
+        <div style="width:68px;flex-shrink:0;">
+          <div class="slot-time">${fmtTime12(s.start_time)}</div>
+        </div>
+        <div class="meta">
+          <div class="t">${escapeHtml(s.text)}</div>
+          <div class="d">
+            <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
+            ends ${fmtTime12(s.end_time)}
+            ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
+            ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
+            ${s.recurring ? '<span class="badge b-task" style="margin-left:6px;">daily</span>' : ''}
+          </div>
+        </div>
+        ${s.origin === 'calendar' ? '' : `
+          <div class="actions">
+            <button class="icon-btn" onclick="editingSlotId=${s.id};renderPlan()">✎</button>
+            <button class="icon-btn danger-ic" onclick="removeSlot(${s.id})">✕</button>
+          </div>
+        `}
+      `}
     </div>
   `).join('');
 }
-
-async function updateSlot(id, field, value) {
-  await api('PATCH', `/slots/${id}`, { [field]: value });
+async function saveSlotEdit(id) {
+  await api('PATCH', `/slots/${id}`, {
+    start_time: document.getElementById(`editSlotStart-${id}`).value,
+    end_time: document.getElementById(`editSlotEnd-${id}`).value,
+    text: document.getElementById(`editSlotText-${id}`).value.trim()
+  });
+  editingSlotId = null;
+  renderPlan();
 }
 async function removeSlot(id) {
+  if (!confirm('Delete this item?')) return;
   await api('DELETE', `/slots/${id}`);
   renderPlan();
 }
@@ -480,48 +861,85 @@ async function renderToday() {
   const date = todayStr();
   const el = document.getElementById('todayList');
   let plan;
-  try { plan = await api('GET', `/users/${ids.userId}/plans/${date}`); }
-  catch (e) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
-  if (!plan.slots.length) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
+  try { plan = await api('GET', `/users/${currentUser.id}/plans/${date}`); }
+  catch (e) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; document.getElementById('todayStat').textContent = ''; return; }
+  if (!plan.slots.length) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; document.getElementById('todayStat').textContent = ''; return; }
+  const own = plan.slots.filter(s => s.origin !== 'calendar');
+  const doneCount = own.filter(s => s.status === 'done').length;
+  document.getElementById('todayStat').textContent = own.length ? `${doneCount} of ${own.length} done` : '';
   el.innerHTML = plan.slots.map(s => `
     <div class="item ${s.origin === 'calendar' ? '' : priorityClass(s.priority)}">
-      <div class="slot-time">${fmtTime12(s.start_time)}</div>
-      <div class="meta">
-        <div class="t">${escapeHtml(s.text)}</div>
-        <div class="d">
-          <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
-          &nbsp;${fmtTime12(s.start_time)}–${fmtTime12(s.end_time)}
-          ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
-          ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
+      ${editingSlotId === s.id ? `
+        <div class="meta">
+          <div class="row">
+            <input type="time" id="editSlotStart-${s.id}" value="${s.start_time}">
+            <input type="time" id="editSlotEnd-${s.id}" value="${s.end_time}">
+          </div>
+          <input type="text" id="editSlotText-${s.id}" value="${escapeHtml(s.text)}">
+          <div class="row">
+            <button onclick="saveSlotEditToday(${s.id})">Save</button>
+            <button class="secondary" onclick="editingSlotId=null;renderToday()">Cancel</button>
+          </div>
         </div>
-        ${statusBadgeHtml(s.status)}
-        ${s.comment ? `<div class="comment-note">📝 ${escapeHtml(s.comment)}</div>` : ''}
-        ${s.origin !== 'calendar' && openOutcomeId === s.id ? `
-          <div class="outcome-panel">
-            ${s.status !== 'scheduled' ? `<div class="outcome-current-hint">Currently marked ${STATUS_LABEL[s.status] || s.status}. Picking a different outcome below replaces it (and removes whatever it created, like a retry slot or follow-up item) — unless that item has already moved on its own, in which case you'll be asked to resolve that first.</div>` : ''}
-            <label>Comment (optional)</label>
-            <input type="text" id="comment-${s.id}" placeholder="e.g. said he's traveling, call after 3pm" value="${s.comment ? escapeHtml(s.comment) : ''}">
-            <label>Call-back / meeting date &amp; time (only needed for those two below)</label>
-            <div class="row">
-              <input type="date" id="followupDate-${s.id}" value="${defaultFollowUpDate()}">
-              <input type="time" id="followupTime-${s.id}">
-            </div>
-            <div class="tag-row">
-              <button onclick="chooseOutcome(${s.id},'done')" class="${s.status === 'done' ? 'sel' : ''}">✓ Done</button>
-              <button onclick="chooseOutcome(${s.id},'no_answer')" class="${s.status === 'no_answer' ? 'sel' : ''}">📵 No answer</button>
-              <button onclick="chooseOutcome(${s.id},'not_done')" class="${s.status === 'not_done' ? 'sel' : ''}">✕ Not done</button>
-            </div>
-            <div class="tag-row">
-              <button onclick="chooseOutcome(${s.id},'needs_followup')" class="${s.status === 'needs_followup' ? 'sel' : ''}">💬 Needs follow-up</button>
-              <button onclick="chooseOutcome(${s.id},'meeting_set')" class="${s.status === 'meeting_set' ? 'sel' : ''}">📅 Meeting set up</button>
-            </div>
-          </div>` : ''}
-      </div>
-      ${s.origin === 'calendar'
-        ? ''
-        : `<button class="update-btn ${s.status !== 'scheduled' ? 'resolved' : ''}" onclick="toggleOutcomePanel(${s.id})">${openOutcomeId === s.id ? 'Close' : 'Update'}</button>`}
+      ` : `
+        <div class="slot-time">${fmtTime12(s.start_time)}</div>
+        <div class="meta">
+          <div class="t">${escapeHtml(s.text)}</div>
+          <div class="d">
+            <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
+            &nbsp;${fmtTime12(s.start_time)}–${fmtTime12(s.end_time)}
+            ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
+            ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
+          </div>
+          ${statusBadgeHtml(s.status)}
+          ${s.comment ? `<div class="comment-note">📝 ${escapeHtml(s.comment)}</div>` : ''}
+          ${s.origin !== 'calendar' && openOutcomeId === s.id ? `
+            <div class="outcome-panel">
+              ${s.status !== 'scheduled' ? `<div class="outcome-current-hint">Currently marked ${STATUS_LABEL[s.status] || s.status}. Picking a different outcome below replaces it (and removes whatever it created, like a retry slot or follow-up item) — unless that item has already moved on its own, in which case you'll be asked to resolve that first.</div>` : ''}
+              <label>Comment (optional)</label>
+              <input type="text" id="comment-${s.id}" placeholder="e.g. said he's traveling, call after 3pm" value="${s.comment ? escapeHtml(s.comment) : ''}">
+              <label>Call-back / meeting date &amp; time (only needed for those two below)</label>
+              <div class="row">
+                <input type="date" id="followupDate-${s.id}" value="${defaultFollowUpDate()}">
+                <input type="time" id="followupTime-${s.id}">
+              </div>
+              <div class="tag-row">
+                <button onclick="chooseOutcome(${s.id},'done')" class="${s.status === 'done' ? 'sel' : ''}">✓ Done</button>
+                <button onclick="chooseOutcome(${s.id},'no_answer')" class="${s.status === 'no_answer' ? 'sel' : ''}">📵 No answer</button>
+                <button onclick="chooseOutcome(${s.id},'not_done')" class="${s.status === 'not_done' ? 'sel' : ''}">✕ Not done</button>
+              </div>
+              <div class="tag-row">
+                <button onclick="chooseOutcome(${s.id},'needs_followup')" class="${s.status === 'needs_followup' ? 'sel' : ''}">💬 Needs follow-up</button>
+                <button onclick="chooseOutcome(${s.id},'meeting_set')" class="${s.status === 'meeting_set' ? 'sel' : ''}">📅 Meeting set up</button>
+              </div>
+            </div>` : ''}
+        </div>
+        ${s.origin === 'calendar'
+          ? ''
+          : `<div class="actions">
+               <button class="update-btn ${s.status !== 'scheduled' ? 'resolved' : ''}" onclick="toggleOutcomePanel(${s.id})">${openOutcomeId === s.id ? 'Close' : 'Update'}</button>
+               <div style="display:flex;gap:2px;">
+                 <button class="icon-btn" onclick="editingSlotId=${s.id};renderToday()">✎</button>
+                 <button class="icon-btn danger-ic" onclick="removeSlotToday(${s.id})">✕</button>
+               </div>
+             </div>`}
+      `}
     </div>
   `).join('');
+}
+async function saveSlotEditToday(id) {
+  await api('PATCH', `/slots/${id}`, {
+    start_time: document.getElementById(`editSlotStart-${id}`).value,
+    end_time: document.getElementById(`editSlotEnd-${id}`).value,
+    text: document.getElementById(`editSlotText-${id}`).value.trim()
+  });
+  editingSlotId = null;
+  renderToday();
+}
+async function removeSlotToday(id) {
+  if (!confirm('Delete this item?')) return;
+  await api('DELETE', `/slots/${id}`);
+  renderToday();
 }
 
 function toggleOutcomePanel(id) {
@@ -553,7 +971,7 @@ async function chooseOutcome(id, outcome) {
     notice.textContent = `📵 No answer — found a free slot today at ${result.at} and moved it there.`;
     notice.classList.remove('hidden');
   } else if (result.movedToBacklog) {
-    notice.textContent = `📵 No answer — no room left today, moved to Inbox for the next plan.`;
+    notice.textContent = `📵 No answer — no room left today, moved to backlog for the next sweep.`;
     notice.classList.remove('hidden');
   } else {
     notice.classList.add('hidden');
@@ -567,11 +985,11 @@ async function chooseOutcome(id, outcome) {
 async function closeOutDay() {
   const date = todayStr();
   try {
-    const result = await api('POST', `/users/${ids.userId}/plans/${date}/close`, {});
+    const result = await api('POST', `/users/${currentUser.id}/plans/${date}/close`, {});
     await renderInbox();
     await renderHistory();
-    alert(`Day closed: ${result.doneCount} done, ${result.notDoneCount} rolled into Inbox for tonight's plan.`);
-    showTab('inbox');
+    alert(`Day closed: ${result.doneCount} done, ${result.notDoneCount} rolled into backlog for tonight's sweep.`);
+    showTab('create');
   } catch (e) {
     alert('No plan to close out for today.');
   }
@@ -580,9 +998,9 @@ async function closeOutDay() {
 /* ---------- history ---------- */
 async function renderHistory() {
   const el = document.getElementById('historyList');
-  const hist = await api('GET', `/users/${ids.userId}/history`);
+  const hist = await api('GET', `/users/${currentUser.id}/history`);
   if (!hist.length) { el.innerHTML = '<div class="empty">No history yet — close out a day to start tracking.</div>'; return; }
-  el.innerHTML = hist.slice(0, 14).map(h => {
+  el.innerHTML = hist.map(h => {
     const pct = h.planned_count ? Math.round(100 * h.done_count / h.planned_count) : 0;
     return `
     <div class="hist-day">
@@ -595,9 +1013,7 @@ async function renderHistory() {
 /* ---------- init ---------- */
 refreshHeader();
 setInterval(refreshHeader, 30000);
-bootstrap()
-  .then(() => { renderInbox(); })
-  .catch(err => { setConn(false); console.error(err); });
+bootstrap().catch(err => { console.error(err); });
 </script>
 </body>
 </html>

@@ -4,16 +4,23 @@ const url = require('url');
 const fs = require('fs');
 const path = require('path');
 const db = require('./db');
-const { generatePlan, closeOutDay, findSameDayRetrySlot, timeToMin, minToTime, tzNow, addDaysStr } = require('./engine');
+const { closeOutDay, findSameDayRetrySlot, timeToMin, minToTime, tzNow, addDaysStr } = require('./engine');
+const { hashPassword, verifyPassword, randomToken, sendEmail } = require('./auth');
+const push = require('./push');
 
 const PORT = process.env.PORT || 4100;
 const WEB_DIR = path.join(__dirname, '..', 'web');
-const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' };
+const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
+const SESSION_DAYS = 90;
 
 function send(res, status, body) {
   const json = JSON.stringify(body, null, 2);
   res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) });
   res.end(json);
+}
+function sendHtml(res, status, html) {
+  res.writeHead(status, { 'Content-Type': 'text/html', 'Content-Length': Buffer.byteLength(html) });
+  res.end(html);
 }
 
 function readBody(req) {
@@ -28,68 +35,150 @@ function readBody(req) {
   });
 }
 
-function one(stmt, params = []) {
-  const s = db.prepare(stmt);
-  return s.get(...params);
-}
-function all(stmt, params = []) {
-  const s = db.prepare(stmt);
-  return s.all(...params);
-}
-function run(stmt, params = []) {
-  const s = db.prepare(stmt);
-  return s.run(...params);
+function one(stmt, params = []) { return db.prepare(stmt).get(...params); }
+function all(stmt, params = []) { return db.prepare(stmt).all(...params); }
+function run(stmt, params = []) { return db.prepare(stmt).run(...params); }
+
+function publicUser(u) {
+  if (!u) return u;
+  const { password_hash, verify_token, ...rest } = u;
+  return rest;
 }
 
 const routes = [];
-function route(method, pattern, handler) {
-  // pattern like /orgs/:orgId/users -> regex with named groups
+function route(method, pattern, handler, opts = {}) {
   const keys = [];
-  const regexStr = pattern.replace(/:[a-zA-Z]+/g, (m) => {
-    keys.push(m.slice(1));
-    return '([^/]+)';
-  });
+  const regexStr = pattern.replace(/:[a-zA-Z]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)'; });
   const regex = new RegExp('^' + regexStr + '$');
-  routes.push({ method, regex, keys, handler });
+  routes.push({ method, regex, keys, handler, public: !!opts.public });
 }
 
-route('POST', '/orgs', async (req, res, params, body) => {
-  const { name, plan_tier = 'free', timezone = 'Asia/Kolkata' } = body;
-  if (!name) return send(res, 400, { error: 'name required' });
-  const info = run('INSERT INTO organizations (name, plan_tier, timezone) VALUES (?, ?, ?)', [name, plan_tier, timezone]);
-  send(res, 201, one('SELECT * FROM organizations WHERE id = ?', [Number(info.lastInsertRowid)]));
-});
+/* =========================================================================
+   AUTH
+   - Email + password, with an email-verification link (sent via Resend's
+     plain HTTPS API — see src/auth.js — falls back to logging the link to
+     the console if RESEND_API_KEY isn't set yet).
+   - Sessions are a random bearer token in a `sessions` table, sent by the
+     client as `Authorization: Bearer <token>` and checked by the dispatcher
+     below before any non-public route runs.
+   - /auth/claim lets an existing anonymous browser (the pre-auth identity
+     model: an orgId/userId pair saved in localStorage) attach a real email
+     + password to that SAME account, rather than losing it to a fresh
+     signup — this is how the original single-user data survives the
+     upgrade to real accounts.
+   ========================================================================= */
 
-route('GET', '/orgs', async (req, res) => {
-  send(res, 200, all('SELECT * FROM organizations'));
-});
+function verificationEmailHtml(link) {
+  return `<p>Welcome to PlanAhead.</p><p>Verify your email to finish setting up your account:</p>
+  <p><a href="${link}">${link}</a></p><p>If you didn't request this, you can ignore this email.</p>`;
+}
 
-route('POST', '/orgs/:orgId/users', async (req, res, p, body) => {
-  const orgId = Number(p.orgId);
-  const org = one('SELECT * FROM organizations WHERE id = ?', [orgId]);
-  if (!org) return send(res, 404, { error: 'org not found' });
-  const { name, phone = null, email = null, role = 'member',
-    work_start = '09:00', work_end = '18:00', lunch_start = '13:00', lunch_dur_min = 45 } = body;
-  if (!name) return send(res, 400, { error: 'name required' });
-  const info = run(
-    `INSERT INTO users (org_id, name, phone, email, role, work_start, work_end, lunch_start, lunch_dur_min)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [orgId, name, phone, email, role, work_start, work_end, lunch_start, lunch_dur_min]
+async function createAccountAndSendVerification(req, org, user) {
+  const token = randomToken();
+  const expires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  run('UPDATE users SET verify_token = ?, verify_token_expires = ? WHERE id = ?', [token, expires, user.id]);
+  const base = `https://${req.headers.host}`;
+  const link = `${base}/auth/verify?token=${token}`;
+  await sendEmail({ to: user.email, subject: 'Verify your PlanAhead email', html: verificationEmailHtml(link) });
+}
+
+route('POST', '/auth/signup', async (req, res, p, body) => {
+  const { email, password } = body;
+  if (!email || !password) return send(res, 400, { error: 'email and password required' });
+  if (password.length < 4) return send(res, 400, { error: 'password must be at least 4 characters' });
+  const existing = one('SELECT id FROM users WHERE email = ?', [email]);
+  if (existing) return send(res, 409, { error: 'an account with that email already exists — try logging in' });
+  const orgInfo = run('INSERT INTO organizations (name) VALUES (?)', [email]);
+  const orgId = Number(orgInfo.lastInsertRowid);
+  const userInfo = run(
+    `INSERT INTO users (org_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, 'owner')`,
+    [orgId, email.split('@')[0], email, hashPassword(password)]
   );
-  send(res, 201, one('SELECT * FROM users WHERE id = ?', [Number(info.lastInsertRowid)]));
+  const user = one('SELECT * FROM users WHERE id = ?', [Number(userInfo.lastInsertRowid)]);
+  await createAccountAndSendVerification(req, { id: orgId }, user);
+  send(res, 201, { ok: true, message: 'Check your email for a verification link.' });
+}, { public: true });
+
+route('POST', '/auth/claim', async (req, res, p, body) => {
+  // Attach real credentials to an existing anonymous (pre-auth) account,
+  // identified by the orgId/userId the browser already has in localStorage,
+  // so that account's existing data is preserved rather than orphaned.
+  const { orgId, userId, email, password } = body;
+  if (!orgId || !userId || !email || !password) return send(res, 400, { error: 'orgId, userId, email and password required' });
+  if (password.length < 4) return send(res, 400, { error: 'password must be at least 4 characters' });
+  const user = one('SELECT * FROM users WHERE id = ? AND org_id = ?', [Number(userId), Number(orgId)]);
+  if (!user) return send(res, 404, { error: 'account not found' });
+  if (user.password_hash) return send(res, 409, { error: 'this account already has sign-in set up — use Log in instead' });
+  const existing = one('SELECT id FROM users WHERE email = ?', [email]);
+  if (existing) return send(res, 409, { error: 'an account with that email already exists — try logging in' });
+  run('UPDATE users SET email = ?, password_hash = ? WHERE id = ?', [email, hashPassword(password), user.id]);
+  const updated = one('SELECT * FROM users WHERE id = ?', [user.id]);
+  await createAccountAndSendVerification(req, { id: orgId }, updated);
+  send(res, 200, { ok: true, message: 'Check your email for a verification link.' });
+}, { public: true });
+
+route('GET', '/auth/verify', async (req, res, p) => {
+  const { query } = url.parse(req.url, true);
+  const token = query.token;
+  const user = token && one('SELECT * FROM users WHERE verify_token = ?', [token]);
+  const page = (title, msg) => sendHtml(res, 200, `<!DOCTYPE html><html><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${title} — PlanAhead</title>
+    <style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f5f8;display:flex;
+      align-items:center;justify-content:center;min-height:100vh;margin:0;color:#1c2026;}
+      .card{background:#fff;border-radius:16px;padding:32px 28px;max-width:360px;text-align:center;
+      box-shadow:0 1px 10px rgba(16,20,30,.08);}
+      h1{font-size:18px;margin:0 0 8px;} p{color:#6b7280;font-size:14px;line-height:1.5;}
+      a{color:#4457e0;font-weight:600;text-decoration:none;}</style></head>
+    <body><div class="card"><h1>${title}</h1><p>${msg}</p></div></body></html>`);
+  if (!user) return page('Link expired or invalid', 'Request a fresh verification email from the sign-in screen and try again.');
+  if (user.verify_token_expires && new Date(user.verify_token_expires) < new Date()) {
+    return page('Link expired', 'Verification links are valid for 24 hours. Request a fresh one from the sign-in screen.');
+  }
+  run('UPDATE users SET verified = 1, verify_token = NULL, verify_token_expires = NULL WHERE id = ?', [user.id]);
+  page('Email verified', 'You can close this tab and log in to PlanAhead now.');
+}, { public: true });
+
+route('POST', '/auth/resend-verification', async (req, res, p, body) => {
+  const { email } = body;
+  const user = email && one('SELECT * FROM users WHERE email = ?', [email]);
+  // Same response whether or not the account exists, so this can't be used to probe emails.
+  if (user && !user.verified) await createAccountAndSendVerification(req, { id: user.org_id }, user);
+  send(res, 200, { ok: true, message: 'If that email has a pending account, a new verification link was sent.' });
+}, { public: true });
+
+route('POST', '/auth/login', async (req, res, p, body) => {
+  const { email, password } = body;
+  if (!email || !password) return send(res, 400, { error: 'email and password required' });
+  const user = one('SELECT * FROM users WHERE email = ?', [email]);
+  if (!user || !user.password_hash || !verifyPassword(password, user.password_hash)) {
+    return send(res, 401, { error: 'incorrect email or password' });
+  }
+  if (!user.verified) return send(res, 403, { error: 'please verify your email first — check your inbox for the link' });
+  const token = randomToken();
+  const expires = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000).toISOString();
+  run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', [token, user.id, expires]);
+  send(res, 200, { token, user: publicUser(user) });
+}, { public: true });
+
+route('POST', '/auth/logout', async (req, res, p, body, user, token) => {
+  if (token) run('DELETE FROM sessions WHERE token = ?', [token]);
+  send(res, 200, { ok: true });
 });
 
-route('GET', '/orgs/:orgId/users', async (req, res, p) => {
-  send(res, 200, all('SELECT * FROM users WHERE org_id = ?', [Number(p.orgId)]));
+route('GET', '/auth/me', async (req, res, p, body, user) => {
+  send(res, 200, publicUser(user));
 });
 
-route('PATCH', '/users/:userId', async (req, res, p, body) => {
+/* =========================================================================
+   USERS / SETTINGS
+   ========================================================================= */
+
+route('PATCH', '/users/:userId', async (req, res, p, body, authUser) => {
   const userId = Number(p.userId);
-  const user = one('SELECT * FROM users WHERE id = ?', [userId]);
-  if (!user) return send(res, 404, { error: 'user not found' });
-  const fields = ['name', 'phone', 'email', 'work_start', 'work_end', 'lunch_start', 'lunch_dur_min', 'auto_generate_time'];
-  const updates = [];
-  const vals = [];
+  const fields = ['name', 'phone', 'work_start', 'work_end', 'lunch_start', 'lunch_dur_min', 'auto_generate_time',
+    'reminder_lead_min', 'quiet_start', 'quiet_end', 'notify_email', 'notify_push', 'notify_sound'];
+  const updates = []; const vals = [];
   for (const f of fields) {
     if (body[f] !== undefined) { updates.push(`${f} = ?`); vals.push(body[f]); }
   }
@@ -97,35 +186,101 @@ route('PATCH', '/users/:userId', async (req, res, p, body) => {
     vals.push(userId);
     run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, vals);
   }
-  send(res, 200, one('SELECT * FROM users WHERE id = ?', [userId]));
+  send(res, 200, publicUser(one('SELECT * FROM users WHERE id = ?', [userId])));
 });
 
-route('POST', '/users/:userId/inbox', async (req, res, p, body) => {
-  const userId = Number(p.userId);
-  const user = one('SELECT * FROM users WHERE id = ?', [userId]);
-  if (!user) return send(res, 404, { error: 'user not found' });
-  const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual', scheduled_for = null, preferred_time = null } = body;
+route('POST', '/users/:userId/push-subscriptions', async (req, res, p, body, authUser) => {
+  const { endpoint, keys } = body;
+  if (!endpoint || !keys || !keys.p256dh || !keys.auth) return send(res, 400, { error: 'endpoint and keys.p256dh/keys.auth required' });
+  run(
+    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth`,
+    [authUser.id, endpoint, keys.p256dh, keys.auth]
+  );
+  send(res, 201, { ok: true });
+});
+
+route('DELETE', '/users/:userId/push-subscriptions', async (req, res, p, body, authUser) => {
+  const { endpoint } = body;
+  run('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', [authUser.id, endpoint || '']);
+  send(res, 200, { ok: true });
+});
+
+route('GET', '/users/:userId/vapid-public-key', async (req, res, p, body, authUser) => {
+  send(res, 200, { key: push.getVapidPublicKey() });
+});
+
+route('POST', '/users/:userId/test-push', async (req, res, p, body, authUser) => {
+  const subs = all('SELECT * FROM push_subscriptions WHERE user_id = ?', [authUser.id]);
+  if (!subs.length) return send(res, 400, { error: 'no push subscription on file yet — turn on push notifications in Settings first' });
+  const results = await Promise.all(subs.map(s => push.sendNotification(s, { title: 'PlanAhead', body: 'Test notification — push is working.' })));
+  send(res, 200, { sent: results.filter(r => r.ok).length, total: results.length });
+});
+
+/* =========================================================================
+   INBOX / CREATE TASK — creating an item with a date places it straight
+   into that day's plan immediately (first free gap, honoring an optional
+   preferred time), rather than waiting for a manual "generate" step. An
+   item with no date stays a flexible backlog item until the nightly sweep
+   (or a date is added later) places it.
+   ========================================================================= */
+
+function placeItemIntoDay(user, plan_date, item) {
+  let plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [user.id, plan_date]);
+  if (!plan) {
+    const info = run('INSERT INTO plans (org_id, user_id, plan_date) VALUES (?, ?, ?)', [user.org_id, user.id, plan_date]);
+    plan = { id: Number(info.lastInsertRowid) };
+  }
+  const existingSlots = all('SELECT * FROM plan_slots WHERE plan_id = ?', [plan.id]);
+  const fromMin = item.preferred_time ? timeToMin(item.preferred_time) : timeToMin(user.work_start);
+  const placement = findSameDayRetrySlot(user, existingSlots, fromMin, Math.max(5, item.duration_min));
+  if (!placement) return null; // doesn't fit today — stays visible in the backlog instead of forcing a collision
+  const info = run(
+    `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count, recurring)
+     VALUES (?, ?, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?, ?)`,
+    [plan.id, item.id, placement.start_time, placement.end_time, item.text, item.type, item.priority || 2, item.rollover_count || 0, item.recurring || 0]
+  );
+  run('UPDATE inbox_items SET planned_for = ? WHERE id = ?', [plan_date, item.id]);
+  return one('SELECT * FROM plan_slots WHERE id = ?', [Number(info.lastInsertRowid)]);
+}
+
+route('POST', '/users/:userId/inbox', async (req, res, p, body, user) => {
+  const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual',
+    scheduled_for = null, preferred_time = null, recurring = 0 } = body;
   if (!text) return send(res, 400, { error: 'text required' });
   const info = run(
-    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for, preferred_time)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [user.org_id, userId, text, type, duration_min, priority, source, scheduled_for || null, preferred_time || null]
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for, preferred_time, recurring)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user.org_id, user.id, text, type, duration_min, priority, source, scheduled_for || null, preferred_time || null, recurring ? 1 : 0]
   );
-  send(res, 201, one('SELECT * FROM inbox_items WHERE id = ?', [Number(info.lastInsertRowid)]));
+  let item = one('SELECT * FROM inbox_items WHERE id = ?', [Number(info.lastInsertRowid)]);
+  let placedSlot = null;
+  if (scheduled_for) {
+    placedSlot = placeItemIntoDay(user, scheduled_for, item);
+    item = one('SELECT * FROM inbox_items WHERE id = ?', [item.id]);
+  }
+  send(res, 201, { item, placedSlot });
 });
 
-route('GET', '/users/:userId/inbox', async (req, res, p) => {
-  // Only true backlog (not yet consumed into any plan) unless ?all=1
+route('GET', '/users/:userId/inbox', async (req, res, p, body, user) => {
   const showAll = url.parse(req.url, true).query.all === '1';
   const sql = showAll
     ? 'SELECT * FROM inbox_items WHERE user_id = ? ORDER BY priority, created_at'
     : 'SELECT * FROM inbox_items WHERE user_id = ? AND planned_for IS NULL ORDER BY priority, created_at';
-  send(res, 200, all(sql, [Number(p.userId)]));
+  send(res, 200, all(sql, [user.id]));
 });
 
-route('PATCH', '/inbox/:id', async (req, res, p, body) => {
+function ownInboxItem(id, userId) {
+  const item = one('SELECT * FROM inbox_items WHERE id = ?', [id]);
+  if (!item || item.user_id !== userId) return null;
+  return item;
+}
+
+route('PATCH', '/inbox/:id', async (req, res, p, body, user) => {
   const id = Number(p.id);
-  const fields = ['text', 'type', 'duration_min', 'priority', 'scheduled_for', 'preferred_time'];
+  const existing = ownInboxItem(id, user.id);
+  if (!existing) return send(res, 404, { error: 'not found' });
+  const fields = ['text', 'type', 'duration_min', 'priority', 'scheduled_for', 'preferred_time', 'recurring'];
   const updates = []; const vals = [];
   for (const f of fields) {
     if (Object.prototype.hasOwnProperty.call(body, f)) { updates.push(`${f} = ?`); vals.push(body[f] === '' ? null : body[f]); }
@@ -134,105 +289,89 @@ route('PATCH', '/inbox/:id', async (req, res, p, body) => {
     vals.push(id);
     run(`UPDATE inbox_items SET ${updates.join(', ')} WHERE id = ?`, vals);
   }
-  send(res, 200, one('SELECT * FROM inbox_items WHERE id = ?', [id]));
+  let item = one('SELECT * FROM inbox_items WHERE id = ?', [id]);
+  let placedSlot = null;
+  if (item.planned_for === null && item.scheduled_for) {
+    placedSlot = placeItemIntoDay(user, item.scheduled_for, item);
+    item = one('SELECT * FROM inbox_items WHERE id = ?', [id]);
+  }
+  send(res, 200, { item, placedSlot });
 });
 
-route('DELETE', '/inbox/:id', async (req, res, p) => {
+route('DELETE', '/inbox/:id', async (req, res, p, body, user) => {
+  const existing = ownInboxItem(Number(p.id), user.id);
+  if (!existing) return send(res, 404, { error: 'not found' });
   run('DELETE FROM inbox_items WHERE id = ?', [Number(p.id)]);
   send(res, 200, { ok: true });
 });
 
-route('POST', '/users/:userId/calendar-events', async (req, res, p, body) => {
-  const userId = Number(p.userId);
-  const user = one('SELECT * FROM users WHERE id = ?', [userId]);
-  if (!user) return send(res, 404, { error: 'user not found' });
+route('POST', '/users/:userId/calendar-events', async (req, res, p, body, user) => {
   const { external_id = null, event_date, start_time, end_time, text, source = 'google' } = body;
   if (!event_date || !start_time || !end_time || !text) return send(res, 400, { error: 'event_date, start_time, end_time, text required' });
   const info = run(
     `INSERT INTO calendar_events (org_id, user_id, external_id, event_date, start_time, end_time, text, source)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [user.org_id, userId, external_id, event_date, start_time, end_time, text, source]
+    [user.org_id, user.id, external_id, event_date, start_time, end_time, text, source]
   );
   send(res, 201, one('SELECT * FROM calendar_events WHERE id = ?', [Number(info.lastInsertRowid)]));
 });
 
-// Shared by the manual "Generate Tomorrow's Plan" button (POST /users/:userId/plans/generate)
-// and the automatic 8pm scheduler below, so both go through one code path.
-function generatePlanForUser(userId, plan_date) {
+/* =========================================================================
+   PLANS — additive sweep (places whatever backlog items fit; never touches
+   slots that already exist) used by the nightly auto-generate tick, and
+   kept as an internal safety-net endpoint (no "Generate" button in the UI
+   calls it anymore — the Plan page just reflects live state).
+   ========================================================================= */
+
+function sweepBacklogIntoDay(userId, plan_date) {
   const user = one('SELECT * FROM users WHERE id = ?', [userId]);
   if (!user) throw new Error('user not found');
-
-  // Backlog items not yet consumed, plus items already consumed into THIS
-  // same date (so re-generating the same evening's plan is safe and doesn't
-  // drop items already placed into it). Items with a future scheduled_for
-  // date stay invisible to generation until that date arrives.
-  const inboxItems = all(
+  const items = all(
     `SELECT * FROM inbox_items
-     WHERE user_id = ?
-       AND (planned_for IS NULL OR planned_for = ?)
-       AND (scheduled_for IS NULL OR scheduled_for <= ?)`,
-    [userId, plan_date, plan_date]
+     WHERE user_id = ? AND planned_for IS NULL AND (scheduled_for IS NULL OR scheduled_for <= ?)
+     ORDER BY priority, (preferred_time IS NULL), preferred_time, created_at`,
+    [userId, plan_date]
   );
-  const fixedEvents = all('SELECT * FROM calendar_events WHERE user_id = ? AND event_date = ?', [userId, plan_date]);
-
-  const slots = generatePlan(user, inboxItems, fixedEvents);
-
-  // Upsert plan
-  let plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [userId, plan_date]);
-  if (plan) {
-    run('DELETE FROM plan_slots WHERE plan_id = ?', [plan.id]);
-    run('UPDATE plans SET generated_at = datetime(\'now\') WHERE id = ?', [plan.id]);
-  } else {
-    const info = run('INSERT INTO plans (org_id, user_id, plan_date) VALUES (?, ?, ?)', [user.org_id, userId, plan_date]);
-    plan = { id: Number(info.lastInsertRowid) };
+  let placedCount = 0;
+  for (const it of items) {
+    if (placeItemIntoDay(user, plan_date, it)) placedCount++;
   }
-  for (const s of slots) {
-    run(
-      `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count)
-       VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
-      [plan.id, s.inbox_item_id, s.start_time, s.end_time, s.text, s.type, s.origin, s.priority || 2, s.rollover_count || 0]
-    );
-  }
-  // Mark every inbox item just placed into this plan as consumed, so the
-  // backlog view (and a same-day regenerate) doesn't double it up.
-  for (const it of inboxItems) {
-    run('UPDATE inbox_items SET planned_for = ? WHERE id = ?', [plan_date, it.id]);
-  }
-  const fullPlan = one('SELECT * FROM plans WHERE id = ?', [plan.id]);
-  const fullSlots = all('SELECT * FROM plan_slots WHERE plan_id = ? ORDER BY start_time', [plan.id]);
-  return { ...fullPlan, slots: fullSlots, overflow: slots.some(s => s.overflow) };
+  return { placedCount, totalEligible: items.length };
 }
 
-route('POST', '/users/:userId/plans/generate', async (req, res, p, body) => {
-  const userId = Number(p.userId);
+route('POST', '/users/:userId/plans/generate', async (req, res, p, body, user) => {
   const { plan_date } = body;
   if (!plan_date) return send(res, 400, { error: 'plan_date (YYYY-MM-DD) required' });
-  let result;
-  try {
-    result = generatePlanForUser(userId, plan_date);
-  } catch (e) {
-    return send(res, 404, { error: e.message });
-  }
-  send(res, 200, result);
+  const result = sweepBacklogIntoDay(user.id, plan_date);
+  const plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [user.id, plan_date]);
+  const slots = plan ? all('SELECT * FROM plan_slots WHERE plan_id = ? ORDER BY start_time', [plan.id]) : [];
+  send(res, 200, { ...result, plan, slots });
 });
 
-route('GET', '/users/:userId/plans/:date', async (req, res, p) => {
-  const plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [Number(p.userId), p.date]);
+route('GET', '/users/:userId/plans/:date', async (req, res, p, body, user) => {
+  const plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [user.id, p.date]);
   if (!plan) return send(res, 404, { error: 'no plan for that date' });
   const slots = all('SELECT * FROM plan_slots WHERE plan_id = ? ORDER BY start_time', [plan.id]);
   send(res, 200, { ...plan, slots });
 });
 
-route('PATCH', '/slots/:id', async (req, res, p, body) => {
-  const slot = one('SELECT * FROM plan_slots WHERE id = ?', [Number(p.id)]);
+function ownSlot(id, userId) {
+  const slot = one(
+    `SELECT ps.* FROM plan_slots ps JOIN plans pl ON pl.id = ps.plan_id WHERE ps.id = ? AND pl.user_id = ?`,
+    [id, userId]
+  );
+  return slot || null;
+}
+
+route('PATCH', '/slots/:id', async (req, res, p, body, user) => {
+  const slot = ownSlot(Number(p.id), user.id);
   if (!slot) return send(res, 404, { error: 'slot not found' });
   const { status, start_time, end_time, text, type } = body;
   if (status !== undefined && !['scheduled', 'done', 'not_done', 'no_answer', 'needs_followup', 'meeting_set'].includes(status)) {
     return send(res, 400, { error: 'invalid status' });
   }
   const fields = { status, start_time, end_time, text, type };
-  const updates = [];
-  const vals = [];
+  const updates = []; const vals = [];
   for (const [k, v] of Object.entries(fields)) {
     if (v !== undefined) { updates.push(`${k} = ?`); vals.push(v); }
   }
@@ -243,22 +382,18 @@ route('PATCH', '/slots/:id', async (req, res, p, body) => {
   send(res, 200, one('SELECT * FROM plan_slots WHERE id = ?', [Number(p.id)]));
 });
 
-route('DELETE', '/slots/:id', async (req, res, p) => {
+route('DELETE', '/slots/:id', async (req, res, p, body, user) => {
+  const slot = ownSlot(Number(p.id), user.id);
+  if (!slot) return send(res, 404, { error: 'slot not found' });
   run('DELETE FROM plan_slots WHERE id = ?', [Number(p.id)]);
   send(res, 200, { ok: true });
 });
 
-// Undoes the side-effect of a slot's previous outcome (if any), so the
-// outcome can be safely changed to something else without leaving a
-// duplicate retry slot or follow-up item behind. Returns null on success,
-// or an error string if the previous artifact already has its OWN outcome
-// (e.g. the retry call was itself marked done) — in that case we refuse,
-// rather than silently delete real progress.
 function cleanupPreviousOutcome(slot) {
   if (!slot.outcome_artifact_type) return null;
   if (slot.outcome_artifact_type === 'plan_slot') {
     const artifact = one('SELECT * FROM plan_slots WHERE id = ?', [slot.outcome_artifact_id]);
-    if (!artifact) return null; // already gone, nothing to clean up
+    if (!artifact) return null;
     if (artifact.status !== 'scheduled') {
       return `Can't change this outcome: the same-day retry it created ("${artifact.text}" at ${artifact.start_time}) already has its own outcome (${artifact.status}). Resolve or delete that one first.`;
     }
@@ -267,11 +402,8 @@ function cleanupPreviousOutcome(slot) {
   }
   if (slot.outcome_artifact_type === 'inbox_item') {
     const item = one('SELECT * FROM inbox_items WHERE id = ?', [slot.outcome_artifact_id]);
-    if (!item) return null; // already gone
-    if (item.planned_for === null) {
-      run('DELETE FROM inbox_items WHERE id = ?', [item.id]);
-      return null;
-    }
+    if (!item) return null;
+    if (item.planned_for === null) { run('DELETE FROM inbox_items WHERE id = ?', [item.id]); return null; }
     const consumedSlot = one('SELECT * FROM plan_slots WHERE inbox_item_id = ?', [item.id]);
     if (consumedSlot && consumedSlot.status !== 'scheduled') {
       return `Can't change this outcome: the follow-up item it created ("${item.text}") was already scheduled and marked ${consumedSlot.status}. Resolve or delete that one first.`;
@@ -283,24 +415,9 @@ function cleanupPreviousOutcome(slot) {
   return null;
 }
 
-// Records a richer outcome for a Today-tab slot than plain done/not-done.
-// - done / not_done: just updates the slot (comment optional).
-// - no_answer (attempted contact, nobody picked up): first tries to find a
-//   free gap LATER THE SAME DAY (after this slot's own end time, around the
-//   day's other slots and lunch) and drops a fresh retry slot there. Only
-//   if nothing fits before work_end does it fall back to the normal
-//   next-generated-plan backlog.
-// - needs_followup / meeting_set (call happened, but needs a future touch):
-//   requires a follow_up_date (an optional follow_up_time is honored by the
-//   generator as a preferred placement time); creates a dated Inbox item for
-//   that date right away, so it doesn't depend on Close Out day ever being
-//   tapped.
-// The outcome can be changed again later (e.g. "no answer" -> "done" once
-// you actually reach them): cleanupPreviousOutcome() removes whatever the
-// earlier choice created first, so nothing is left duplicated.
-route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
+route('POST', '/slots/:id/outcome', async (req, res, p, body, authUser) => {
   const slotId = Number(p.id);
-  const slot = one('SELECT * FROM plan_slots WHERE id = ?', [slotId]);
+  const slot = ownSlot(slotId, authUser.id);
   if (!slot) return send(res, 404, { error: 'slot not found' });
   const { outcome, comment = null, follow_up_date = null, follow_up_time = null } = body;
   const validOutcomes = ['done', 'not_done', 'no_answer', 'needs_followup', 'meeting_set'];
@@ -315,7 +432,23 @@ route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
   const user = one('SELECT * FROM users WHERE id = ?', [plan.user_id]);
   const durationMin = timeToMin(slot.end_time) - timeToMin(slot.start_time);
 
-  if (outcome === 'done' || outcome === 'not_done') {
+  if (outcome === 'done') {
+    run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = NULL, outcome_artifact_id = NULL WHERE id = ?',
+      [outcome, comment, slotId]);
+    if (slot.recurring) {
+      const nextDate = addDaysStr(plan.plan_date, 1);
+      const infoRec = run(
+        `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for, preferred_time, recurring)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, 1)`,
+        [user.org_id, user.id, slot.text, slot.type, durationMin, slot.priority || 2, nextDate, slot.start_time]
+      );
+      const recItem = one('SELECT * FROM inbox_items WHERE id = ?', [Number(infoRec.lastInsertRowid)]);
+      placeItemIntoDay(user, nextDate, recItem);
+    }
+    return send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
+  }
+
+  if (outcome === 'not_done') {
     run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = NULL, outcome_artifact_id = NULL WHERE id = ?',
       [outcome, comment, slotId]);
     return send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
@@ -327,9 +460,9 @@ route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
     const nextRolloverCount = (slot.rollover_count || 0) + 1;
     if (retry) {
       const info = run(
-        `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count)
-         VALUES (?, NULL, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?)`,
-        [slot.plan_id, retry.start_time, retry.end_time, slot.text, slot.type, slot.priority, nextRolloverCount]
+        `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count, recurring)
+         VALUES (?, NULL, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?, ?)`,
+        [slot.plan_id, retry.start_time, retry.end_time, slot.text, slot.type, slot.priority, nextRolloverCount, slot.recurring || 0]
       );
       run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = ?, outcome_artifact_id = ? WHERE id = ?',
         ['no_answer', comment, 'plan_slot', Number(info.lastInsertRowid), slotId]);
@@ -339,12 +472,10 @@ route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
         plan: { ...plan, slots: all('SELECT * FROM plan_slots WHERE plan_id = ? ORDER BY start_time', [slot.plan_id]) }
       });
     }
-    // No room left today — move straight to the backlog for the next
-    // generated plan, same as closeOutDay's rollover would do.
     const info = run(
-      `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, rollover_count)
-       VALUES (?, ?, ?, ?, ?, 1, 'rollover', ?, ?)`,
-      [user.org_id, plan.user_id, slot.text, slot.type, Math.max(5, durationMin), comment, nextRolloverCount]
+      `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, rollover_count, recurring)
+       VALUES (?, ?, ?, ?, ?, 1, 'rollover', ?, ?, ?)`,
+      [user.org_id, plan.user_id, slot.text, slot.type, Math.max(5, durationMin), comment, nextRolloverCount, slot.recurring || 0]
     );
     run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = ?, outcome_artifact_id = ? WHERE id = ?',
       ['no_answer', comment, 'inbox_item', Number(info.lastInsertRowid), slotId]);
@@ -354,30 +485,26 @@ route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
   // needs_followup / meeting_set
   if (!follow_up_date) return send(res, 400, { error: 'follow_up_date required for this outcome' });
   const infoFu = run(
-    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, scheduled_for, preferred_time, rollover_count)
-     VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?)`,
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, scheduled_for, preferred_time, rollover_count, recurring)
+     VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?)`,
     [user.org_id, plan.user_id, slot.text, outcome === 'meeting_set' ? 'meeting' : 'followup',
-      Math.max(5, durationMin), slot.priority || 2, comment, follow_up_date, follow_up_time || null, (slot.rollover_count || 0) + 1]
+      Math.max(5, durationMin), slot.priority || 2, comment, follow_up_date, follow_up_time || null, (slot.rollover_count || 0) + 1, slot.recurring || 0]
   );
+  const fuItem = one('SELECT * FROM inbox_items WHERE id = ?', [Number(infoFu.lastInsertRowid)]);
+  placeItemIntoDay(user, follow_up_date, fuItem);
   run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = ?, outcome_artifact_id = ? WHERE id = ?',
     [outcome, comment, 'inbox_item', Number(infoFu.lastInsertRowid), slotId]);
   send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
 });
 
-route('POST', '/users/:userId/plans/:date/slots', async (req, res, p, body) => {
-  const userId = Number(p.userId);
-  const user = one('SELECT * FROM users WHERE id = ?', [userId]);
-  if (!user) return send(res, 404, { error: 'user not found' });
-  let plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [userId, p.date]);
+route('POST', '/users/:userId/plans/:date/slots', async (req, res, p, body, user) => {
+  let plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [user.id, p.date]);
   if (!plan) {
-    const info = run('INSERT INTO plans (org_id, user_id, plan_date) VALUES (?, ?, ?)', [user.org_id, userId, p.date]);
+    const info = run('INSERT INTO plans (org_id, user_id, plan_date) VALUES (?, ?, ?)', [user.org_id, user.id, p.date]);
     plan = { id: Number(info.lastInsertRowid) };
   }
   const { start_time = user.work_start, end_time = null, text = 'New item', type = 'task' } = body;
-  const end = end_time || (function () {
-    const { timeToMin, minToTime } = require('./engine');
-    return minToTime(timeToMin(start_time) + 30);
-  })();
+  const end = end_time || minToTime(timeToMin(start_time) + 30);
   const info = run(
     `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin)
      VALUES (?, NULL, ?, ?, ?, ?, 'scheduled', 'manual')`,
@@ -386,10 +513,8 @@ route('POST', '/users/:userId/plans/:date/slots', async (req, res, p, body) => {
   send(res, 201, one('SELECT * FROM plan_slots WHERE id = ?', [Number(info.lastInsertRowid)]));
 });
 
-route('POST', '/users/:userId/plans/:date/close', async (req, res, p) => {
-  const userId = Number(p.userId);
-  const user = one('SELECT * FROM users WHERE id = ?', [userId]);
-  const plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [userId, p.date]);
+route('POST', '/users/:userId/plans/:date/close', async (req, res, p, body, user) => {
+  const plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [user.id, p.date]);
   if (!plan) return send(res, 404, { error: 'no plan for that date' });
   const slots = all('SELECT * FROM plan_slots WHERE plan_id = ?', [plan.id]);
 
@@ -397,34 +522,57 @@ route('POST', '/users/:userId/plans/:date/close', async (req, res, p) => {
   run(
     `INSERT INTO day_history (org_id, user_id, plan_date, planned_count, done_count, not_done_count)
      VALUES (?, ?, ?, ?, ?, ?)`,
-    [user.org_id, userId, p.date, result.plannedCount, result.doneCount, result.notDoneCount]
+    [user.org_id, user.id, p.date, result.plannedCount, result.doneCount, result.notDoneCount]
   );
   for (const item of result.rolloverItems) {
     run(
       `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, rollover_count)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [user.org_id, userId, item.text, item.type, item.duration_min, item.priority, item.source, item.comment, item.rollover_count]
+      [user.org_id, user.id, item.text, item.type, item.duration_min, item.priority, item.source, item.comment, item.rollover_count]
     );
   }
   send(res, 200, result);
 });
 
-route('GET', '/users/:userId/history', async (req, res, p) => {
-  send(res, 200, all('SELECT * FROM day_history WHERE user_id = ? ORDER BY plan_date DESC LIMIT 30', [Number(p.userId)]));
+route('GET', '/users/:userId/history', async (req, res, p, body, user) => {
+  send(res, 200, all('SELECT * FROM day_history WHERE user_id = ? ORDER BY plan_date DESC LIMIT 60', [user.id]));
 });
 
+route('GET', '/users/:userId/search', async (req, res, p, body, user) => {
+  const q = (url.parse(req.url, true).query.q || '').toString().trim();
+  if (!q) return send(res, 200, { inbox: [], slots: [] });
+  const like = `%${q}%`;
+  const inbox = all('SELECT * FROM inbox_items WHERE user_id = ? AND text LIKE ? ORDER BY created_at DESC LIMIT 50', [user.id, like]);
+  const slots = all(
+    `SELECT ps.*, pl.plan_date FROM plan_slots ps JOIN plans pl ON pl.id = ps.plan_id
+     WHERE pl.user_id = ? AND ps.text LIKE ? ORDER BY pl.plan_date DESC LIMIT 50`,
+    [user.id, like]
+  );
+  send(res, 200, { inbox, slots });
+});
+
+/* =========================================================================
+   DISPATCH — auth check for every route except the public /auth/* ones and
+   static files, then ownership check for :userId-scoped routes.
+   ========================================================================= */
+
+function getAuthUser(req) {
+  const header = req.headers['authorization'] || '';
+  const m = header.match(/^Bearer (.+)$/);
+  if (!m) return { user: null, token: null };
+  const token = m[1];
+  const session = one('SELECT * FROM sessions WHERE token = ?', [token]);
+  if (!session) return { user: null, token };
+  if (new Date(session.expires_at) < new Date()) { run('DELETE FROM sessions WHERE token = ?', [token]); return { user: null, token }; }
+  const user = one('SELECT * FROM users WHERE id = ?', [session.user_id]);
+  return { user, token };
+}
+
 const server = http.createServer(async (req, res) => {
-  // Permissive CORS: this is a local/dev engine with no auth yet (see
-  // README "What's deliberately NOT here yet") — fine for Phase 0/1
-  // testing, must be tightened (allow-list origins, real auth) before
-  // this ever runs on the open internet.
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    return res.end();
-  }
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
   const parsed = url.parse(req.url, true);
   for (const r of routes) {
@@ -433,17 +581,25 @@ const server = http.createServer(async (req, res) => {
     if (!m) continue;
     const params = {};
     r.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
+
+    let authUser = null, token = null;
+    if (!r.public) {
+      ({ user: authUser, token } = getAuthUser(req));
+      if (!authUser) return send(res, 401, { error: 'sign in required' });
+      if (params.userId !== undefined && Number(params.userId) !== authUser.id) {
+        return send(res, 403, { error: 'not your account' });
+      }
+    }
+
     try {
       const body = (req.method === 'POST' || req.method === 'PATCH') ? await readBody(req) : {};
-      await r.handler(req, res, params, body);
+      await r.handler(req, res, params, body, authUser, token);
     } catch (e) {
       send(res, 500, { error: e.message });
     }
     return;
   }
 
-  // No API route matched — serve the front-end as static files, so the
-  // whole app (API + UI) is one deployment with no cross-origin calls.
   if (req.method === 'GET') {
     const reqPath = parsed.pathname === '/' ? '/index.html' : parsed.pathname;
     const filePath = path.join(WEB_DIR, path.normalize(reqPath).replace(/^(\.\.[/\\])+/, ''));
@@ -461,12 +617,7 @@ server.listen(PORT, () => {
   console.log(`Daily Task Engine listening on http://localhost:${PORT}`);
 });
 
-/* ---------- automatic evening plan generation ---------- */
-// Every minute, check whether it's "now" o'clock (in each user's own
-// organization's timezone) at their configured auto_generate_time (default
-// 20:00). If so, and we haven't already auto-generated today, generate
-// tomorrow's plan for them automatically — so the plan exists even if
-// nobody opened the app and tapped the button.
+/* ---------- automatic evening sweep: tomorrow's flexible backlog items ---------- */
 function autoGenerateTick() {
   let users;
   try {
@@ -478,14 +629,70 @@ function autoGenerateTick() {
       const { dateStr, hm } = tzNow(tz);
       const target = (user.auto_generate_time || '20:00').slice(0, 5);
       if (hm !== target) continue;
-      if (user.last_auto_generated === dateStr) continue; // already ran today
+      if (user.last_auto_generated === dateStr) continue;
       const planDate = addDaysStr(dateStr, 1);
-      generatePlanForUser(user.id, planDate);
+      sweepBacklogIntoDay(user.id, planDate);
       run('UPDATE users SET last_auto_generated = ? WHERE id = ?', [dateStr, user.id]);
-      console.log(`[auto-generate] generated ${planDate} for user ${user.id} at ${hm} ${tz}`);
+      console.log(`[auto-generate] swept backlog into ${planDate} for user ${user.id} at ${hm} ${tz}`);
     } catch (e) {
       console.error(`[auto-generate] failed for user ${user.id}:`, e.message);
     }
   }
 }
 setInterval(autoGenerateTick, 60 * 1000);
+
+/* ---------- reminders: lead-time + call-back-time pushes/emails ---------- */
+function remindersTick() {
+  let users;
+  try {
+    users = all(`SELECT * FROM users WHERE notify_push = 1 OR notify_email = 1`);
+  } catch (e) { console.error('[reminders] could not read users', e); return; }
+  for (const user of users) {
+    try {
+      const tz = 'Asia/Kolkata';
+      const { dateStr, hm } = tzNow(tz);
+      const nowMin = timeToMin(hm);
+      const quietStart = timeToMin(user.quiet_start || '21:00');
+      const quietEnd = timeToMin(user.quiet_end || '07:00');
+      const inQuiet = quietStart < quietEnd ? (nowMin >= quietStart && nowMin < quietEnd) : (nowMin >= quietStart || nowMin < quietEnd);
+      if (inQuiet) continue;
+
+      const plan = one('SELECT * FROM plans WHERE user_id = ? AND plan_date = ?', [user.id, dateStr]);
+      if (!plan) continue;
+      const slots = all(`SELECT * FROM plan_slots WHERE plan_id = ? AND status = 'scheduled' AND lead_reminder_sent = 0`, [plan.id]);
+      const lead = user.reminder_lead_min || 15;
+      for (const s of slots) {
+        const dueAt = timeToMin(s.start_time) - lead;
+        if (nowMin >= dueAt && nowMin < timeToMin(s.start_time)) {
+          notifyUser(user, { title: 'Coming up', body: `${s.text} at ${s.start_time}` });
+          run('UPDATE plan_slots SET lead_reminder_sent = 1 WHERE id = ?', [s.id]);
+        }
+      }
+      // call-back / meeting time reminders live on inbox_items with a preferred_time for today
+      const callbacks = all(
+        `SELECT * FROM inbox_items WHERE user_id = ? AND scheduled_for = ? AND preferred_time IS NOT NULL AND planned_for IS NULL`,
+        [user.id, dateStr]
+      );
+      for (const c of callbacks) {
+        const dueAt = timeToMin(c.preferred_time);
+        if (nowMin >= dueAt && nowMin < dueAt + 2) {
+          notifyUser(user, { title: 'Time to follow up', body: c.text });
+        }
+      }
+    } catch (e) {
+      console.error(`[reminders] failed for user ${user.id}:`, e.message);
+    }
+  }
+}
+function notifyUser(user, { title, body }) {
+  if (user.notify_push) {
+    const subs = all('SELECT * FROM push_subscriptions WHERE user_id = ?', [user.id]);
+    for (const s of subs) push.sendNotification(s, { title, body }).catch(() => {});
+  }
+  if (user.notify_email && user.email) {
+    sendEmail({ to: user.email, subject: title, html: `<p>${body}</p>` }).catch(() => {});
+  }
+}
+setInterval(remindersTick, 60 * 1000);
+
+module.exports = { server, sweepBacklogIntoDay, placeItemIntoDay };
