@@ -96,7 +96,7 @@
   .outcome-panel .tag-row button{font-size:12px; padding:8px 4px;}
   .outcome-panel input[type=text]{margin-bottom:6px;}
   .comment-note{font-size:12.5px; color:var(--text); background:var(--panel2); border-radius:8px; padding:6px 10px; margin-top:6px;}
-  .slot-time{font-size:13px; font-weight:700; color:var(--accent); width:56px; flex-shrink:0; padding-top:2px;}
+  .slot-time{font-size:13px; font-weight:700; color:var(--accent); width:68px; flex-shrink:0; padding-top:2px;}
   .empty{color:var(--muted); font-size:13px; text-align:center; padding:22px 0;}
   nav{
     position:fixed; bottom:0; left:0; right:0; z-index:20;
@@ -124,6 +124,7 @@
   .fab-add{display:flex; gap:8px; margin-top:8px;}
   .install-tip{font-size:12.5px; color:var(--muted); line-height:1.6;}
   .field-hint{font-size:12px; color:var(--muted); line-height:1.5; margin:-4px 0 10px;}
+  .time-hint{font-size:11px; color:var(--muted); font-weight:600; margin:-6px 0 8px;}
 </style>
 </head>
 <body>
@@ -174,11 +175,11 @@
     <div class="card">
       <h2>Work Window</h2>
       <div class="row">
-        <div><label>Start</label><input type="time" id="workStart" value="09:00"></div>
-        <div><label>End</label><input type="time" id="workEnd" value="18:00"></div>
+        <div><label>Start</label><input type="time" id="workStart" value="09:00" onchange="renderTimeHint('workStart','workStartHint')"><div class="time-hint" id="workStartHint">9:00 AM</div></div>
+        <div><label>End</label><input type="time" id="workEnd" value="18:00" onchange="renderTimeHint('workEnd','workEndHint')"><div class="time-hint" id="workEndHint">6:00 PM</div></div>
       </div>
       <div class="row">
-        <div><label>Lunch start</label><input type="time" id="lunchStart" value="13:00"></div>
+        <div><label>Lunch start</label><input type="time" id="lunchStart" value="13:00" onchange="renderTimeHint('lunchStart','lunchStartHint')"><div class="time-hint" id="lunchStartHint">1:00 PM</div></div>
         <div><label>Lunch (min)</label><input type="number" id="lunchDur" value="45" min="0" step="5"></div>
       </div>
       <div class="row" style="margin-top:4px;">
@@ -284,6 +285,19 @@ function fmtDateNice(s) {
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+// Always render "HH:MM" as an explicit 12-hour "h:mm AM/PM" string. This is
+// deliberately NOT left to the native <input type="time">'s own display,
+// because that renders 24-hour or 12-hour depending on the browser/OS
+// locale of whoever is looking at it — on some devices "12:30" showed with
+// no AM/PM at all, which is genuinely ambiguous (noon vs midnight-ish).
+function fmtTime12(hhmm) {
+  if (!hhmm) return '';
+  const [hStr, mStr] = hhmm.split(':');
+  let h = parseInt(hStr, 10);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12; if (h === 0) h = 12;
+  return `${h}:${mStr} ${ampm}`;
+}
 
 /* ---------- header ---------- */
 function refreshHeader() {
@@ -348,12 +362,18 @@ async function renderInbox() {
 }
 
 /* ---------- plan: work hours ---------- */
+function renderTimeHint(inputId, hintId) {
+  document.getElementById(hintId).textContent = fmtTime12(document.getElementById(inputId).value);
+}
 function loadWorkHoursIntoForm() {
   if (!currentUser) return;
   document.getElementById('workStart').value = currentUser.work_start;
   document.getElementById('workEnd').value = currentUser.work_end;
   document.getElementById('lunchStart').value = currentUser.lunch_start;
   document.getElementById('lunchDur').value = currentUser.lunch_dur_min;
+  renderTimeHint('workStart', 'workStartHint');
+  renderTimeHint('workEnd', 'workEndHint');
+  renderTimeHint('lunchStart', 'lunchStartHint');
 }
 async function saveWorkHours() {
   currentUser = await api('PATCH', `/users/${ids.userId}`, {
@@ -390,13 +410,16 @@ async function renderPlan() {
   if (!plan.slots.length) { el.innerHTML = '<div class="empty">No plan yet — add items to Inbox, then tap Generate.</div>'; return; }
   el.innerHTML = plan.slots.map(s => `
     <div class="item ${s.origin === 'calendar' ? '' : priorityClass(s.priority)}">
-      <input type="time" class="slot-time" style="width:120px;flex-shrink:0;background:transparent;border:none;color:var(--accent);font-weight:700;font-size:13px;padding:0;margin:0;"
-        value="${s.start_time}" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'start_time',this.value)">
+      <div style="width:108px;flex-shrink:0;">
+        <input type="time" class="slot-time" style="width:108px;background:transparent;border:none;color:var(--accent);font-weight:700;font-size:13px;padding:0;margin:0;"
+          value="${s.start_time}" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'start_time',this.value)">
+        <div style="font-size:10.5px;color:var(--muted);font-weight:600;">${fmtTime12(s.start_time)}</div>
+      </div>
       <div class="meta">
         <input type="text" value="${escapeHtml(s.text)}" style="margin-bottom:4px;" ${s.origin === 'calendar' ? 'disabled' : ''} onchange="updateSlot(${s.id},'text',this.value)">
         <div class="d">
           <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
-          ends ${s.end_time}
+          ends ${fmtTime12(s.end_time)}
           ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
           ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
         </div>
@@ -442,12 +465,12 @@ async function renderToday() {
   if (!plan.slots.length) { el.innerHTML = '<div class="empty">No schedule for today.</div>'; return; }
   el.innerHTML = plan.slots.map(s => `
     <div class="item ${s.origin === 'calendar' ? '' : priorityClass(s.priority)}">
-      <div class="slot-time">${s.start_time}</div>
+      <div class="slot-time">${fmtTime12(s.start_time)}</div>
       <div class="meta">
         <div class="t">${escapeHtml(s.text)}</div>
         <div class="d">
           <span class="badge b-${s.origin === 'calendar' ? 'calendar' : s.type}">${s.origin === 'calendar' ? 'calendar' : (s.type === 'followup' ? 'follow-up' : s.type)}</span>
-          &nbsp;${s.start_time}–${s.end_time}
+          &nbsp;${fmtTime12(s.start_time)}–${fmtTime12(s.end_time)}
           ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
           ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
         </div>
