@@ -368,6 +368,8 @@
       <h2>People you've met</h2>
       <input type="text" id="contactSearchBox" placeholder="Search by name or company…" oninput="renderContacts()">
       <div id="contactsList"></div>
+      <button class="secondary full" style="margin-top:4px;" onclick="exportAllContacts()">⬇️ Export all to Google/iCloud Contacts</button>
+      <p class="field-hint" style="margin-top:8px;">Downloads one file with everyone above. Open it (or import it at contacts.google.com → Import) and it joins your phone's normal contact sync — WhatsApp included.</p>
     </div>
   </section>
 
@@ -886,6 +888,7 @@ async function renderContacts() {
             ${c.phone ? `<a href="tel:${escapeHtml(c.phone)}">📞 Call</a>` : ''}
             ${c.email ? `<a href="mailto:${escapeHtml(c.email)}">✉️ Email</a>` : ''}
             <a href="#" onclick="event.preventDefault();openFollowupFor(${c.id})">📅 Follow up</a>
+            <a href="#" onclick="event.preventDefault();saveContactToPhone(${c.id})">📱 Save to phone</a>
           </div>
           <div id="fuPrompt-${c.id}" class="followup-prompt hidden" style="margin-top:8px;"></div>
         `}
@@ -927,6 +930,42 @@ async function removeContact(id) {
   if (!confirm('Delete this contact?')) return;
   await api('DELETE', `/contacts/${id}`);
   renderContacts();
+}
+
+/* ---------- push a contact to the phone's native Contacts app (→ Google/iCloud → WhatsApp) ---------- */
+function escapeVCardValue(s) {
+  return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+}
+function contactVCard(c) {
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${escapeVCardValue(c.name)}`];
+  if (c.company) lines.push(`ORG:${escapeVCardValue(c.company)}`);
+  if (c.phone) lines.push(`TEL;TYPE=CELL:${c.phone}`);
+  if (c.email) lines.push(`EMAIL:${escapeVCardValue(c.email)}`);
+  if (c.notes) lines.push(`NOTE:${escapeVCardValue(c.notes)}`);
+  lines.push('END:VCARD');
+  return lines.join('\n');
+}
+function downloadVCardFile(filename, content) {
+  const blob = new Blob([content], { type: 'text/vcard;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function saveContactToPhone(id) {
+  const c = (window.__contactsById || {})[id];
+  if (!c) return;
+  downloadVCardFile(`${c.name.replace(/[^\w\s-]/g, '').trim() || 'contact'}.vcf`, contactVCard(c));
+  showToast('Opening your phone\'s Add Contact screen — once added, your normal Google/iCloud sync takes it everywhere.', { good: true, duration: 6000 });
+}
+async function exportAllContacts() {
+  const contacts = await api('GET', `/users/${currentUser.id}/contacts`);
+  if (!contacts.length) { showToast('No contacts to export yet.', { duration: 4000 }); return; }
+  downloadVCardFile('PlanAhead-Contacts.vcf', contacts.map(contactVCard).join('\n'));
+  showToast(`Exported ${contacts.length} contact${contacts.length > 1 ? 's' : ''} — import this file at contacts.google.com → Import, or open it on your phone.`, { good: true, duration: 7000 });
 }
 
 /* ---------- business card scan: photo + best-effort OCR pre-fill ---------- */
