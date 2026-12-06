@@ -47,11 +47,17 @@
     padding:18px; margin-bottom:14px;
   }
   .card h2{font-size:13px; margin:0 0 12px; color:var(--muted); font-weight:700; letter-spacing:.01em;}
-  input[type=text], input[type=number], input[type=time], input[type=date], input[type=email], input[type=password], select, textarea{
+  input[type=text], input[type=number], input[type=time], input[type=date], input[type=email], input[type=password], input[type=tel], select, textarea{
     width:100%; background:#ffffff; border:1.5px solid #c9cedb; color:var(--text);
     border-radius:10px; padding:11px 12px; font-size:15px; margin-bottom:10px;
     font-family:inherit; box-shadow:inset 0 1px 2px rgba(16,20,30,.03);
+    -webkit-appearance:none; appearance:none;
   }
+  .phone-row{display:flex; gap:8px; margin-bottom:10px;}
+  .phone-row select{flex:0 0 96px; margin-bottom:0; padding-left:8px; padding-right:4px;}
+  .phone-row input[type=tel]{flex:1; margin-bottom:0;}
+  .phone-row .phone-cc-other{flex:0 0 56px; margin-bottom:0; padding-left:8px; padding-right:4px;}
+  .phone-row .mic-row{flex:1; margin-bottom:0;}
   input:focus, select:focus, textarea:focus{outline:2px solid var(--accent-soft); border-color:var(--accent);}
   input:disabled{background:var(--panel2); color:var(--muted); border-color:var(--border); box-shadow:none; cursor:not-allowed;}
   input.err{border-color:var(--bad); outline:2px solid var(--bad-soft);}
@@ -300,10 +306,7 @@
           <button class="mic-btn hidden" id="micBtnContact" onclick="toggleVoice('contactName')" title="Speak instead of typing">🎤</button>
         </div>
         <label>Phone</label>
-        <div class="mic-row" style="margin-bottom:10px;">
-          <input type="tel" id="contactPhone" placeholder="98765 43210" style="margin-bottom:0;" onblur="formatPhoneField('contactPhone')">
-          <button class="mic-btn hidden" id="micBtnPhone" onclick="toggleVoice('contactPhone')" title="Speak instead of typing">🎤</button>
-        </div>
+        <div id="contactPhoneRow"></div>
         <label>Company</label>
         <div class="mic-row" style="margin-bottom:10px;">
           <input type="text" id="contactCompany" placeholder="Where they work" style="margin-bottom:0;">
@@ -402,7 +405,7 @@
       <label>Company</label>
       <input type="text" id="cardCompany">
       <label>Phone</label>
-      <input type="tel" id="cardPhone" placeholder="98765 43210" onblur="formatPhoneField('cardPhone')">
+      <div id="cardPhoneRow"></div>
       <label>Email</label>
       <input type="email" id="cardEmail" placeholder="you@company.com">
       <label>LinkedIn (optional)</label>
@@ -778,7 +781,7 @@ async function addInboxItem() {
 async function addContact() {
   const name = document.getElementById('contactName').value.trim();
   if (!name) { showToast('Enter a name first.', { duration: 4000 }); return; }
-  const phone = document.getElementById('contactPhone').value.trim() || null;
+  const phone = getPhoneValue('contactPhone');
   const company = document.getElementById('contactCompany').value.trim() || null;
   const email = document.getElementById('contactEmail').value.trim() || null;
   const notes = document.getElementById('contactNotes').value.trim() || null;
@@ -795,7 +798,7 @@ async function addContact() {
   }
 
   document.getElementById('contactName').value = '';
-  document.getElementById('contactPhone').value = '';
+  setPhoneValue('contactPhone', '');
   document.getElementById('contactCompany').value = '';
   document.getElementById('contactEmail').value = '';
   document.getElementById('contactNotes').value = '';
@@ -867,7 +870,7 @@ async function renderContacts() {
       <div class="meta contact-meta">
         ${editingContactId === c.id ? `
           <input type="text" id="editContactName-${c.id}" value="${escapeHtml(c.name)}" placeholder="Name">
-          <input type="tel" id="editContactPhone-${c.id}" value="${c.phone ? escapeHtml(c.phone) : ''}" placeholder="Phone">
+          ${phoneInputHtml(`editContactPhone-${c.id}`)}
           <input type="text" id="editContactCompany-${c.id}" value="${c.company ? escapeHtml(c.company) : ''}" placeholder="Company">
           <input type="email" id="editContactEmail-${c.id}" value="${c.email ? escapeHtml(c.email) : ''}" placeholder="Email">
           <input type="text" id="editContactNotes-${c.id}" value="${c.notes ? escapeHtml(c.notes) : ''}" placeholder="Notes">
@@ -895,19 +898,29 @@ async function renderContacts() {
       `}
     </div>
   `).join('');
+  if (editingContactId != null) {
+    const editing = window.__contactsById[editingContactId];
+    if (editing) setPhoneValue(`editContactPhone-${editingContactId}`, editing.phone);
+  }
 }
 function openFollowupFor(id) {
   renderFollowUpPrompt(`fuPrompt-${id}`, window.__contactsById[id]);
 }
 async function saveContactEdit(id) {
-  await api('PATCH', `/contacts/${id}`, {
-    name: document.getElementById(`editContactName-${id}`).value.trim(),
-    phone: document.getElementById(`editContactPhone-${id}`).value.trim() || null,
-    company: document.getElementById(`editContactCompany-${id}`).value.trim() || null,
-    email: document.getElementById(`editContactEmail-${id}`).value.trim() || null,
-    notes: document.getElementById(`editContactNotes-${id}`).value.trim() || null
-  });
+  try {
+    await api('PATCH', `/contacts/${id}`, {
+      name: document.getElementById(`editContactName-${id}`).value.trim(),
+      phone: getPhoneValue(`editContactPhone-${id}`),
+      company: document.getElementById(`editContactCompany-${id}`).value.trim() || null,
+      email: document.getElementById(`editContactEmail-${id}`).value.trim() || null,
+      notes: document.getElementById(`editContactNotes-${id}`).value.trim() || null
+    });
+  } catch (e) {
+    showToast('Could not save changes: ' + e.message, { duration: 7000 });
+    return;
+  }
   editingContactId = null;
+  showToast('Contact updated ✓', { good: true, duration: 3000 });
   renderContacts();
 }
 async function removeContact(id) {
@@ -978,7 +991,7 @@ async function onCardPhotoSelected(event) {
     const parsed = parseCardText(data.text || '');
     if (!document.getElementById('contactName').value.trim() && parsed.name) document.getElementById('contactName').value = parsed.name;
     if (!document.getElementById('contactCompany').value.trim() && parsed.company) document.getElementById('contactCompany').value = parsed.company;
-    if (!document.getElementById('contactPhone').value.trim() && parsed.phone) document.getElementById('contactPhone').value = parsed.phone;
+    if (!getPhoneValue('contactPhone') && parsed.phone) setPhoneValue('contactPhone', parsed.phone);
     if (!document.getElementById('contactEmail').value.trim() && parsed.email) document.getElementById('contactEmail').value = parsed.email;
     statusEl.classList.add('hidden');
     showToast('Card read — please check the fields before saving.', { good: true, duration: 4000 });
@@ -1098,38 +1111,77 @@ function setupVoiceFor(inputId, btnId) {
 function setupVoice() {
   setupVoiceFor('newText', 'micBtn');
   setupVoiceFor('contactName', 'micBtnContact');
-  setupVoiceFor('contactPhone', 'micBtnPhone');
+  setupVoiceFor('contactPhone_num', 'micBtnPhone');
   setupVoiceFor('contactCompany', 'micBtnCompany');
   setupVoiceFor('contactEmail', 'micBtnEmail');
   setupVoiceFor('contactNotes', 'micBtnNotes');
 }
-/* phone numbers come back from speech-to-text as words ("nine eight seven...")
-   or with stray punctuation — keep only digits and a leading + before formatting. */
+/* ---------- phone input: country-code dropdown + local number, used everywhere a
+   phone number is entered (Create > Contact, My Digital Card, editing a contact) ---------- */
+const COUNTRY_CODES = [
+  { code: '91', flag: '🇮🇳', name: 'India' },
+  { code: '1', flag: '🇺🇸', name: 'USA/Canada' },
+  { code: '44', flag: '🇬🇧', name: 'UK' },
+  { code: '971', flag: '🇦🇪', name: 'UAE' },
+  { code: '65', flag: '🇸🇬', name: 'Singapore' },
+  { code: '61', flag: '🇦🇺', name: 'Australia' },
+  { code: '966', flag: '🇸🇦', name: 'Saudi Arabia' },
+  { code: '49', flag: '🇩🇪', name: 'Germany' },
+  { code: '86', flag: '🇨🇳', name: 'China' }
+];
+function phoneInputHtml(baseId, opts = {}) {
+  const options = COUNTRY_CODES.map(c => `<option value="${c.code}">${c.flag} +${c.code}</option>`).join('');
+  const numInput = `<input type="tel" inputmode="numeric" id="${baseId}_num" placeholder="98765 43210" onblur="formatPhoneField('${baseId}_num')">`;
+  return `
+    <div class="phone-row">
+      <select id="${baseId}_cc" onchange="onCcChange('${baseId}')">${options}<option value="other">Other</option></select>
+      <input type="text" inputmode="numeric" class="phone-cc-other hidden" id="${baseId}_ccOther" placeholder="code">
+      ${opts.micBtnId ? `<div class="mic-row">${numInput}<button class="mic-btn hidden" id="${opts.micBtnId}" onclick="toggleVoice('${baseId}_num')" title="Speak instead of typing">🎤</button></div>` : numInput}
+    </div>`;
+}
+function onCcChange(baseId) {
+  const ccSel = document.getElementById(`${baseId}_cc`);
+  document.getElementById(`${baseId}_ccOther`).classList.toggle('hidden', ccSel.value !== 'other');
+}
+function getPhoneValue(baseId) {
+  const ccSel = document.getElementById(`${baseId}_cc`);
+  const ccOther = document.getElementById(`${baseId}_ccOther`);
+  const numEl = document.getElementById(`${baseId}_num`);
+  if (!numEl) return null;
+  const num = numEl.value.trim();
+  if (!num) return null;
+  const cc = ccSel.value === 'other' ? ccOther.value.trim() : ccSel.value;
+  return cc ? `+${cc} ${num}` : num;
+}
+function setPhoneValue(baseId, stored) {
+  const ccSel = document.getElementById(`${baseId}_cc`);
+  const ccOther = document.getElementById(`${baseId}_ccOther`);
+  const numEl = document.getElementById(`${baseId}_num`);
+  if (!numEl) return;
+  if (!stored) { ccSel.value = '91'; ccOther.classList.add('hidden'); ccOther.value = ''; numEl.value = ''; return; }
+  const m = stored.trim().match(/^\+(\d{1,3})\s*(.*)$/);
+  let cc = '91', num = stored.trim();
+  if (m) { cc = m[1]; num = m[2]; }
+  if (COUNTRY_CODES.some(c => c.code === cc)) { ccSel.value = cc; ccOther.classList.add('hidden'); ccOther.value = ''; }
+  else { ccSel.value = 'other'; ccOther.value = cc; ccOther.classList.remove('hidden'); }
+  numEl.value = num.trim();
+}
+/* phone numbers from speech-to-text come back as words ("nine eight seven...")
+   or with stray punctuation — keep only digits before grouping them. */
 function cleanDictatedPhone(raw) {
   const words = { zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', oh: '0' };
   let s = raw.toLowerCase();
   Object.keys(words).forEach(w => { s = s.replaceAll(w, words[w]); });
-  const plus = s.trim().startsWith('+') ? '+' : '';
-  return plus + s.replace(/[^\d]/g, '');
+  return s.replace(/[^\d]/g, '');
 }
 function formatPhoneField(inputId) {
   const el = document.getElementById(inputId);
   let v = el.value.trim();
   if (!v) return;
   if (/[a-zA-Z]/.test(v)) v = cleanDictatedPhone(v); // dictated as words — convert before formatting
-  const hasPlus = v.startsWith('+');
   const digits = v.replace(/[^\d]/g, '');
-  if (hasPlus && digits.length > 10) {
-    const cc = digits.slice(0, digits.length - 10);
-    const local = digits.slice(-10);
-    el.value = `+${cc} ${local.slice(0, 5)} ${local.slice(5)}`;
-  } else if (digits.length === 12 && digits.startsWith('91')) {
-    el.value = `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
-  } else if (digits.length === 10) {
-    el.value = `${digits.slice(0, 5)} ${digits.slice(5)}`;
-  } else {
-    el.value = v; // unusual length (landline, extension, etc.) — leave as typed
-  }
+  if (digits.length === 10) el.value = `${digits.slice(0, 5)} ${digits.slice(5)}`;
+  else el.value = v; // unusual length (landline, extension, etc.) — leave as typed
 }
 function toggleVoice(inputId) {
   inputId = inputId || 'newText';
@@ -1164,7 +1216,7 @@ function loadSettingsIntoForm() {
   document.getElementById('cardName').value = currentUser.name || '';
   document.getElementById('cardTitle').value = currentUser.card_title || '';
   document.getElementById('cardCompany').value = currentUser.card_company || '';
-  document.getElementById('cardPhone').value = currentUser.phone || '';
+  setPhoneValue('cardPhone', currentUser.phone || '');
   document.getElementById('cardEmail').value = currentUser.card_email || currentUser.email || '';
   document.getElementById('cardLinkedin').value = currentUser.card_linkedin || '';
 }
@@ -1189,7 +1241,7 @@ async function saveMyCard() {
         name: document.getElementById('cardName').value.trim(),
         card_title: document.getElementById('cardTitle').value.trim() || null,
         card_company: document.getElementById('cardCompany').value.trim() || null,
-        phone: document.getElementById('cardPhone').value.trim() || null,
+        phone: getPhoneValue('cardPhone'),
         card_email: document.getElementById('cardEmail').value.trim() || null,
         card_linkedin: document.getElementById('cardLinkedin').value.trim() || null
       });
@@ -1205,7 +1257,7 @@ function buildVCard() {
   const name = document.getElementById('cardName').value.trim() || currentUser.name || '';
   const title = document.getElementById('cardTitle').value.trim();
   const company = document.getElementById('cardCompany').value.trim();
-  const phone = document.getElementById('cardPhone').value.trim();
+  const phone = getPhoneValue('cardPhone') || '';
   const email = document.getElementById('cardEmail').value.trim() || currentUser.email || '';
   const linkedin = document.getElementById('cardLinkedin').value.trim();
   const lines = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${name}`];
@@ -1245,7 +1297,7 @@ async function showMyQr() {
     textHolder.innerHTML = `
       <b>${escapeHtml(document.getElementById('cardName').value.trim() || '')}</b><br>
       ${escapeHtml(document.getElementById('cardTitle').value.trim())}${document.getElementById('cardTitle').value.trim() && document.getElementById('cardCompany').value.trim() ? ' · ' : ''}${escapeHtml(document.getElementById('cardCompany').value.trim())}<br>
-      ${escapeHtml(document.getElementById('cardPhone').value.trim())}${email ? ' · ' + escapeHtml(email) : ''}
+      ${escapeHtml(getPhoneValue('cardPhone') || '')}${email ? ' · ' + escapeHtml(email) : ''}
       ${linkedin ? '<br>' + escapeHtml(linkedin) : ''}`;
     area.classList.remove('hidden');
     canvasHolder.innerHTML = ''; // qrcodejs appends into the container — clear it first so repeat taps don't stack copies
@@ -1630,6 +1682,8 @@ async function renderHistory() {
 }
 
 /* ---------- init ---------- */
+document.getElementById('contactPhoneRow').innerHTML = phoneInputHtml('contactPhone', { micBtnId: 'micBtnPhone' });
+document.getElementById('cardPhoneRow').innerHTML = phoneInputHtml('cardPhone', {});
 refreshHeader();
 setInterval(refreshHeader, 30000);
 registerServiceWorker();

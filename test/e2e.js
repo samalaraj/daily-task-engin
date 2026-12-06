@@ -146,7 +146,7 @@ function getVerifyToken(email) {
   await page.fill('#cardName', 'Raj Samala');
   await page.fill('#cardTitle', 'Founder');
   await page.fill('#cardCompany', 'Samala Ventures');
-  await page.fill('#cardPhone', '+91 98765 43210');
+  await page.fill('#cardPhone_num', '98765 43210');
   await page.click('button:has-text("Save card details")');
   await page.waitForTimeout(300);
   const toastText = await page.textContent('#toastWrap');
@@ -167,7 +167,7 @@ function getVerifyToken(email) {
   await page.click('#typeRow button[data-type="contact"]');
   await page.waitForTimeout(150);
   await page.fill('#contactName', 'Priya Nair');
-  await page.fill('#contactPhone', '98765 11111');
+  await page.fill('#contactPhone_num', '98765 11111');
   await page.fill('#contactCompany', 'GreenLeaf Agritech');
   await page.fill('#contactEmail', 'priya@greenleaf.example');
   await page.fill('#contactNotes', 'Met at AgriTech Expo, interested in cold-press oil');
