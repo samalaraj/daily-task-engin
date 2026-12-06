@@ -124,11 +124,14 @@ function getVerifyToken(email) {
   page.once('dialog', d => d.accept());
   await page.click('button:has-text("Close out day")');
   await page.waitForTimeout(400);
-  await page.click('nav button[data-tab="history"]');
+  await page.click('nav button[data-tab="plan"]');
+  await page.waitForTimeout(200);
+  await page.click('#planViewRow button[data-view="history"]');
   await page.waitForTimeout(300);
   const histText = await page.textContent('#historyList');
   console.log('[history after close]', histText.replace(/\s+/g, ' ').trim());
   if (!/1\/2 done/.test(histText)) throw new Error('FAILED: history does not show 1/2 done for today');
+  await page.click('#planViewRow button[data-view="plan"]');
 
   // --- Settings tab loads this account's values ---
   await page.click('nav button[data-tab="settings"]');
@@ -139,6 +142,17 @@ function getVerifyToken(email) {
   await page.waitForTimeout(300);
   console.log('[settings OK]');
 
+  // --- My Digital Card: save details (no QR render here — that needs a CDN script) ---
+  await page.fill('#cardName', 'Raj Samala');
+  await page.fill('#cardTitle', 'Founder');
+  await page.fill('#cardCompany', 'Samala Ventures');
+  await page.fill('#cardPhone', '+91 98765 43210');
+  await page.click('button:has-text("Save card details")');
+  await page.waitForTimeout(300);
+  const toastText = await page.textContent('#toastWrap');
+  if (!/saved/i.test(toastText)) throw new Error('FAILED: no save confirmation toast for My Card');
+  console.log('[my card save OK]');
+
   // --- Search finds the renamed-then-deleted... use a still-open item ---
   await page.click('nav button[data-tab="create"]');
   await page.waitForTimeout(200);
@@ -147,6 +161,49 @@ function getVerifyToken(email) {
   const searchText = await page.textContent('#searchResults');
   console.log('[search]', searchText.replace(/\s+/g, ' ').trim());
   if (!searchText.includes('Call architect')) throw new Error('FAILED: search did not find a known item');
+  await page.fill('#searchBox', '');
+
+  // --- Contacts: add one via the Create tab's 4th type, then schedule a follow-up ---
+  await page.click('#typeRow button[data-type="contact"]');
+  await page.waitForTimeout(150);
+  await page.fill('#contactName', 'Priya Nair');
+  await page.fill('#contactPhone', '98765 11111');
+  await page.fill('#contactCompany', 'GreenLeaf Agritech');
+  await page.fill('#contactEmail', 'priya@greenleaf.example');
+  await page.fill('#contactNotes', 'Met at AgriTech Expo, interested in cold-press oil');
+  await page.click('#createSubmitBtn');
+  await page.waitForTimeout(300);
+  const contactToast = await page.textContent('#toastWrap');
+  if (!/Contact saved/.test(contactToast)) throw new Error('FAILED: no contact-saved toast, got: ' + contactToast);
+  const fuPromptVisible = await page.isVisible('#followUpPrompt');
+  if (!fuPromptVisible) throw new Error('FAILED: follow-up prompt did not appear after saving a contact');
+  await page.click('#followUpPrompt button:has-text("Next week")');
+  await page.waitForTimeout(300);
+  console.log('[contact + follow-up OK]');
+
+  // --- Contacts tab shows the new contact, searchable ---
+  await page.click('nav button[data-tab="contacts"]');
+  await page.waitForTimeout(300);
+  const contactsText = await page.textContent('#contactsList');
+  if (!contactsText.includes('Priya Nair') || !contactsText.includes('GreenLeaf Agritech')) {
+    throw new Error('FAILED: Contacts tab does not show the saved contact, got: ' + contactsText.replace(/\s+/g, ' ').trim());
+  }
+  await page.fill('#contactSearchBox', 'greenleaf');
+  await page.waitForTimeout(400);
+  const filteredText = await page.textContent('#contactsList');
+  if (!filteredText.includes('Priya Nair')) throw new Error('FAILED: contact search by company did not match');
+  console.log('[contacts tab OK]');
+
+  // --- The follow-up task the contact flow created shows up in the plan a week out ---
+  await page.click('nav button[data-tab="plan"]');
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 7; i++) await page.click('button:has-text("Next ▶")');
+  await page.waitForTimeout(300);
+  const nextWeekPlanText = await page.textContent('#planList');
+  if (!/Follow up with Priya Nair/.test(nextWeekPlanText)) {
+    throw new Error('FAILED: follow-up task not found a week out, got: ' + nextWeekPlanText.replace(/\s+/g, ' ').trim());
+  }
+  console.log('[follow-up task placed a week out OK]');
 
   await browser.close();
 

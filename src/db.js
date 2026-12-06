@@ -54,6 +54,26 @@ ensureColumn('plan_slots', 'recurring', 'recurring INTEGER NOT NULL DEFAULT 0');
 ensureColumn('plan_slots', 'lead_reminder_sent', 'lead_reminder_sent INTEGER NOT NULL DEFAULT 0');
 ensureColumn('plan_slots', 'callback_reminder_sent', 'callback_reminder_sent INTEGER NOT NULL DEFAULT 0');
 
+// Digital business card (shown as a QR code in Settings) — name/phone already existed on users.
+ensureColumn('users', 'card_company', 'card_company TEXT');
+ensureColumn('users', 'card_title', 'card_title TEXT');
+
+// Contacts (people met at conferences/events etc.), and the optional link from
+// a follow-up task back to the contact it's about.
+ensureColumn('inbox_items', 'contact_id', 'contact_id INTEGER');
+db.exec(`CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  phone TEXT,
+  email TEXT,
+  company TEXT,
+  notes TEXT,
+  photo_data_url TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
+
 db.exec(`CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),

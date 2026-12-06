@@ -10,7 +10,8 @@ const push = require('./push');
 
 const PORT = process.env.PORT || 4100;
 const WEB_DIR = path.join(__dirname, '..', 'web');
-const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const SESSION_DAYS = 90;
 
 function send(res, status, body) {
@@ -177,7 +178,8 @@ route('GET', '/auth/me', async (req, res, p, body, user) => {
 route('PATCH', '/users/:userId', async (req, res, p, body, authUser) => {
   const userId = Number(p.userId);
   const fields = ['name', 'phone', 'work_start', 'work_end', 'lunch_start', 'lunch_dur_min', 'auto_generate_time',
-    'reminder_lead_min', 'quiet_start', 'quiet_end', 'notify_email', 'notify_push', 'notify_sound'];
+    'reminder_lead_min', 'quiet_start', 'quiet_end', 'notify_email', 'notify_push', 'notify_sound',
+    'card_company', 'card_title'];
   const updates = []; const vals = [];
   for (const f of fields) {
     if (body[f] !== undefined) { updates.push(`${f} = ?`); vals.push(body[f]); }
@@ -246,12 +248,12 @@ function placeItemIntoDay(user, plan_date, item) {
 
 route('POST', '/users/:userId/inbox', async (req, res, p, body, user) => {
   const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual',
-    scheduled_for = null, preferred_time = null, recurring = 0 } = body;
+    scheduled_for = null, preferred_time = null, recurring = 0, contact_id = null } = body;
   if (!text) return send(res, 400, { error: 'text required' });
   const info = run(
-    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for, preferred_time, recurring)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [user.org_id, user.id, text, type, duration_min, priority, source, scheduled_for || null, preferred_time || null, recurring ? 1 : 0]
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for, preferred_time, recurring, contact_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user.org_id, user.id, text, type, duration_min, priority, source, scheduled_for || null, preferred_time || null, recurring ? 1 : 0, contact_id || null]
   );
   let item = one('SELECT * FROM inbox_items WHERE id = ?', [Number(info.lastInsertRowid)]);
   let placedSlot = null;
@@ -303,6 +305,74 @@ route('DELETE', '/inbox/:id', async (req, res, p, body, user) => {
   if (!existing) return send(res, 404, { error: 'not found' });
   run('DELETE FROM inbox_items WHERE id = ?', [Number(p.id)]);
   send(res, 200, { ok: true });
+});
+
+/* =========================================================================
+   CONTACTS — people met at conferences/events. Captured with a name/phone/
+   company/email/notes plus an optional photo of their card (stored as a
+   small compressed data URL — client resizes it before upload, see index.html).
+   A contact can be linked to a follow-up task via inbox_items.contact_id.
+   ========================================================================= */
+
+route('POST', '/users/:userId/contacts', async (req, res, p, body, user) => {
+  const { name, phone = null, email = null, company = null, notes = null, photo_data_url = null } = body;
+  if (!name) return send(res, 400, { error: 'name required' });
+  const info = run(
+    `INSERT INTO contacts (org_id, user_id, name, phone, email, company, notes, photo_data_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user.org_id, user.id, name, phone, email, company, notes, photo_data_url]
+  );
+  send(res, 201, one('SELECT * FROM contacts WHERE id = ?', [Number(info.lastInsertRowid)]));
+});
+
+route('GET', '/users/:userId/contacts', async (req, res, p, body, user) => {
+  const q = (url.parse(req.url, true).query.q || '').toString().trim();
+  const rows = q
+    ? all('SELECT * FROM contacts WHERE user_id = ? AND (name LIKE ? OR company LIKE ? OR phone LIKE ? OR email LIKE ?) ORDER BY created_at DESC',
+        [user.id, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`])
+    : all('SELECT * FROM contacts WHERE user_id = ? ORDER BY created_at DESC', [user.id]);
+  send(res, 200, rows);
+});
+
+function ownContact(id, userId) {
+  const c = one('SELECT * FROM contacts WHERE id = ?', [id]);
+  if (!c || c.user_id !== userId) return null;
+  return c;
+}
+
+route('PATCH', '/contacts/:id', async (req, res, p, body, user) => {
+  const id = Number(p.id);
+  if (!ownContact(id, user.id)) return send(res, 404, { error: 'not found' });
+  const fields = ['name', 'phone', 'email', 'company', 'notes', 'photo_data_url'];
+  const updates = []; const vals = [];
+  for (const f of fields) {
+    if (Object.prototype.hasOwnProperty.call(body, f)) { updates.push(`${f} = ?`); vals.push(body[f] === '' ? null : body[f]); }
+  }
+  if (updates.length) {
+    vals.push(id);
+    run(`UPDATE contacts SET ${updates.join(', ')} WHERE id = ?`, vals);
+  }
+  send(res, 200, one('SELECT * FROM contacts WHERE id = ?', [id]));
+});
+
+route('DELETE', '/contacts/:id', async (req, res, p, body, user) => {
+  const id = Number(p.id);
+  if (!ownContact(id, user.id)) return send(res, 404, { error: 'not found' });
+  run('DELETE FROM contacts WHERE id = ?', [id]);
+  send(res, 200, { ok: true });
+});
+
+// Follow-up tasks already linked to a contact (shown on that contact's card).
+route('GET', '/contacts/:id/followups', async (req, res, p, body, user) => {
+  const id = Number(p.id);
+  if (!ownContact(id, user.id)) return send(res, 404, { error: 'not found' });
+  const inbox = all('SELECT * FROM inbox_items WHERE contact_id = ? AND user_id = ? ORDER BY created_at DESC', [id, user.id]);
+  const slots = all(
+    `SELECT ps.*, pl.plan_date FROM plan_slots ps JOIN plans pl ON pl.id = ps.plan_id JOIN inbox_items ii ON ii.id = ps.inbox_item_id
+     WHERE ii.contact_id = ? AND pl.user_id = ? ORDER BY pl.plan_date DESC`,
+    [id, user.id]
+  );
+  send(res, 200, { inbox, slots });
 });
 
 route('POST', '/users/:userId/calendar-events', async (req, res, p, body, user) => {
@@ -540,7 +610,7 @@ route('GET', '/users/:userId/history', async (req, res, p, body, user) => {
 
 route('GET', '/users/:userId/search', async (req, res, p, body, user) => {
   const q = (url.parse(req.url, true).query.q || '').toString().trim();
-  if (!q) return send(res, 200, { inbox: [], slots: [] });
+  if (!q) return send(res, 200, { inbox: [], slots: [], contacts: [] });
   const like = `%${q}%`;
   const inbox = all('SELECT * FROM inbox_items WHERE user_id = ? AND text LIKE ? ORDER BY created_at DESC LIMIT 50', [user.id, like]);
   const slots = all(
@@ -548,7 +618,11 @@ route('GET', '/users/:userId/search', async (req, res, p, body, user) => {
      WHERE pl.user_id = ? AND ps.text LIKE ? ORDER BY pl.plan_date DESC LIMIT 50`,
     [user.id, like]
   );
-  send(res, 200, { inbox, slots });
+  const contacts = all(
+    `SELECT * FROM contacts WHERE user_id = ? AND (name LIKE ? OR company LIKE ?) ORDER BY created_at DESC LIMIT 50`,
+    [user.id, like, like]
+  );
+  send(res, 200, { inbox, slots, contacts });
 });
 
 /* =========================================================================
