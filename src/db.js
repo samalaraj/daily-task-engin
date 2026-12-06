@@ -32,5 +32,8 @@ ensureColumn('plan_slots', 'rollover_count', 'rollover_count INTEGER NOT NULL DE
 ensureColumn('plan_slots', 'priority', "priority INTEGER NOT NULL DEFAULT 2");
 ensureColumn('users', 'auto_generate_time', "auto_generate_time TEXT NOT NULL DEFAULT '20:00'");
 ensureColumn('users', 'last_auto_generated', 'last_auto_generated TEXT');
+ensureColumn('inbox_items', 'preferred_time', 'preferred_time TEXT');
+ensureColumn('plan_slots', 'outcome_artifact_type', 'outcome_artifact_type TEXT');
+ensureColumn('plan_slots', 'outcome_artifact_id', 'outcome_artifact_id INTEGER');
 
 module.exports = db;

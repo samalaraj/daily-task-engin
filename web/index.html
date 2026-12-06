@@ -39,12 +39,13 @@
     padding:18px; margin-bottom:14px;
   }
   .card h2{font-size:13px; margin:0 0 12px; color:var(--muted); font-weight:700; letter-spacing:.01em;}
-  input[type=text], input[type=number], input[type=time], select, textarea{
-    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+  input[type=text], input[type=number], input[type=time], input[type=date], select, textarea{
+    width:100%; background:#ffffff; border:1.5px solid #c9cedb; color:var(--text);
     border-radius:10px; padding:11px 12px; font-size:15px; margin-bottom:10px;
-    font-family:inherit;
+    font-family:inherit; box-shadow:inset 0 1px 2px rgba(16,20,30,.03);
   }
   input:focus, select:focus, textarea:focus{outline:2px solid var(--accent-soft); border-color:var(--accent);}
+  input:disabled{background:var(--panel2); color:var(--muted); border-color:var(--border); box-shadow:none; cursor:not-allowed;}
   textarea{resize:vertical; min-height:40px;}
   label{font-size:12px; color:var(--muted); font-weight:600; display:block; margin-bottom:5px;}
   .row{display:flex; gap:10px;}
@@ -74,16 +75,22 @@
   .item .meta{flex:1; min-width:0;}
   .item .meta .t{font-size:15px; word-break:break-word; font-weight:500;}
   .item .meta .d{font-size:12.5px; color:var(--muted); margin-top:3px;}
-  .chk{
-    width:26px; height:26px; border-radius:50%; border:2px solid var(--border);
-    flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:14px;
-    background:var(--panel);
+  .update-btn{
+    flex-shrink:0; align-self:flex-start; background:var(--accent-soft); color:var(--accent);
+    border:1.5px solid var(--accent-soft); padding:8px 14px; font-size:12.5px; font-weight:700;
+    border-radius:20px;
   }
-  .chk.done{background:var(--good); border-color:var(--good); color:#fff;}
-  .chk.not_done{background:var(--bad); border-color:var(--bad); color:#fff;}
-  .chk.no_answer{background:#fef3e4; border-color:#e3a53d; color:#b4720f; font-size:12px;}
-  .chk.needs_followup{background:#eaf1ff; border-color:#6e93e8; color:#2f5bd0; font-size:12px;}
-  .chk.meeting_set{background:#f5edfe; border-color:#b082e8; color:#8033d4; font-size:12px;}
+  .update-btn.resolved{background:var(--panel2); color:var(--text); border-color:var(--border);}
+  .status-badge{
+    display:inline-block; font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:20px;
+    margin-top:6px;
+  }
+  .status-badge.done{background:var(--good-soft); color:var(--good);}
+  .status-badge.not_done{background:var(--bad-soft); color:var(--bad);}
+  .status-badge.no_answer{background:#fef3e4; color:#b4720f;}
+  .status-badge.needs_followup{background:#eaf1ff; color:#2f5bd0;}
+  .status-badge.meeting_set{background:#f5edfe; color:#8033d4;}
+  .outcome-current-hint{font-size:11.5px; color:var(--muted); margin:-2px 0 8px;}
   .item.pri-high{border-left:3px solid var(--bad); padding-left:9px; margin-left:-12px;}
   .item.pri-low{opacity:.78;}
   .pri-tag{font-size:9.5px; font-weight:700; padding:2px 6px; border-radius:20px; margin-left:6px; white-space:nowrap;}
@@ -160,8 +167,11 @@
         </div>
       </div>
       <label>Schedule for (optional)</label>
-      <input type="date" id="newDate">
-      <p class="field-hint">Leave blank to drop it in the general backlog — it's picked up the very next time you generate a plan. Pick a date to have it wait until that day instead.</p>
+      <div class="row">
+        <input type="date" id="newDate">
+        <input type="time" id="newTime">
+      </div>
+      <p class="field-hint">Leave blank to drop it in the general backlog — it's picked up the very next time you generate a plan. Pick a date to have it wait until that day instead; add a time too if it needs to land at/after a specific time that day (e.g. "call back at 3pm").</p>
       <button class="full" onclick="addInboxItem()">Add</button>
     </div>
     <div class="card">
@@ -191,8 +201,9 @@
       <h2 id="planHeading">Tomorrow's Schedule (edit freely)</h2>
       <div id="planList"></div>
       <div class="fab-add">
-        <button class="secondary full" onclick="addManualSlot('plan')">+ Add empty slot</button>
+        <button class="secondary full" onclick="addManualSlot('plan')">+ Add something not in your Inbox</button>
       </div>
+      <p class="field-hint" style="margin-top:8px;">For a last-minute item you want on this schedule without going through Inbox first — it adds a blank slot you can type straight into.</p>
     </div>
   </section>
 
@@ -333,9 +344,11 @@ async function addInboxItem() {
   const dur = Math.max(5, parseInt(document.getElementById('newDur').value || '30', 10));
   const pri = parseInt(document.getElementById('newPri').value, 10);
   const scheduled_for = document.getElementById('newDate').value || null;
-  await api('POST', `/users/${ids.userId}/inbox`, { text, type: selectedType, duration_min: dur, priority: pri, scheduled_for });
+  const preferred_time = document.getElementById('newTime').value || null;
+  await api('POST', `/users/${ids.userId}/inbox`, { text, type: selectedType, duration_min: dur, priority: pri, scheduled_for, preferred_time });
   document.getElementById('newText').value = '';
   document.getElementById('newDate').value = '';
+  document.getElementById('newTime').value = '';
   renderInbox();
 }
 
@@ -353,7 +366,7 @@ async function renderInbox() {
       <span class="badge b-${i.type}">${i.type === 'followup' ? 'follow-up' : i.type}</span>
       <div class="meta">
         <div class="t">${escapeHtml(i.text)}</div>
-        <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.scheduled_for ? ` · waiting for ${fmtDateNice(i.scheduled_for)}` : ''}${rolloverTag(i.rollover_count)}</div>
+        <div class="d">${i.duration_min} min · priority ${i.priority === 1 ? 'high' : i.priority === 3 ? 'low' : 'normal'}${i.scheduled_for ? ` · waiting for ${fmtDateNice(i.scheduled_for)}${i.preferred_time ? ` at ${fmtTime12(i.preferred_time)}` : ''}` : ''}${rolloverTag(i.rollover_count)}</div>
         ${i.comment ? `<div class="comment-note">📝 ${escapeHtml(i.comment)}</div>` : ''}
       </div>
       <button class="danger" onclick="removeInboxItem(${i.id})">✕</button>
@@ -438,9 +451,16 @@ async function removeSlot(id) {
 }
 
 /* ---------- today ---------- */
-const CHK_GLYPH = { done: '✓', not_done: '✕', no_answer: '📵', needs_followup: '💬', meeting_set: '📅' };
+const STATUS_LABEL = {
+  done: '✓ Done', not_done: '✕ Not done', no_answer: '📵 No answer',
+  needs_followup: '💬 Needs follow-up', meeting_set: '📅 Meeting set up'
+};
 let openOutcomeId = null;
 
+function statusBadgeHtml(status) {
+  if (!status || status === 'scheduled') return '';
+  return `<span class="status-badge ${status}">${STATUS_LABEL[status]}</span>`;
+}
 function defaultFollowUpDate() {
   const d = new Date(); d.setDate(d.getDate() + 3); return todayStr(d);
 }
@@ -474,29 +494,32 @@ async function renderToday() {
           ${s.origin === 'calendar' ? '' : priorityTag(s.priority)}
           ${s.origin === 'calendar' ? '' : rolloverTag(s.rollover_count)}
         </div>
+        ${statusBadgeHtml(s.status)}
         ${s.comment ? `<div class="comment-note">📝 ${escapeHtml(s.comment)}</div>` : ''}
         ${s.origin !== 'calendar' && openOutcomeId === s.id ? `
           <div class="outcome-panel">
-            <div class="tag-row">
-              <button onclick="chooseOutcome(${s.id},'done')">✓ Done</button>
-              <button onclick="chooseOutcome(${s.id},'no_answer')">📵 No answer</button>
-              <button onclick="chooseOutcome(${s.id},'not_done')">✕ Not done</button>
-            </div>
-            <div class="tag-row">
-              <button onclick="chooseOutcome(${s.id},'needs_followup')">💬 Needs follow-up</button>
-              <button onclick="chooseOutcome(${s.id},'meeting_set')">📅 Meeting set up</button>
-            </div>
+            ${s.status !== 'scheduled' ? `<div class="outcome-current-hint">Currently marked ${STATUS_LABEL[s.status] || s.status}. Picking a different outcome below replaces it (and removes whatever it created, like a retry slot or follow-up item) — unless that item has already moved on its own, in which case you'll be asked to resolve that first.</div>` : ''}
             <label>Comment (optional)</label>
-            <input type="text" id="comment-${s.id}" placeholder="e.g. said he's traveling, call after 3pm">
-            <label>Follow-up / meeting date (only needed for those two)</label>
-            <input type="date" id="followup-${s.id}" value="${defaultFollowUpDate()}">
+            <input type="text" id="comment-${s.id}" placeholder="e.g. said he's traveling, call after 3pm" value="${s.comment ? escapeHtml(s.comment) : ''}">
+            <label>Call-back / meeting date &amp; time (only needed for those two below)</label>
+            <div class="row">
+              <input type="date" id="followupDate-${s.id}" value="${defaultFollowUpDate()}">
+              <input type="time" id="followupTime-${s.id}">
+            </div>
+            <div class="tag-row">
+              <button onclick="chooseOutcome(${s.id},'done')" class="${s.status === 'done' ? 'sel' : ''}">✓ Done</button>
+              <button onclick="chooseOutcome(${s.id},'no_answer')" class="${s.status === 'no_answer' ? 'sel' : ''}">📵 No answer</button>
+              <button onclick="chooseOutcome(${s.id},'not_done')" class="${s.status === 'not_done' ? 'sel' : ''}">✕ Not done</button>
+            </div>
+            <div class="tag-row">
+              <button onclick="chooseOutcome(${s.id},'needs_followup')" class="${s.status === 'needs_followup' ? 'sel' : ''}">💬 Needs follow-up</button>
+              <button onclick="chooseOutcome(${s.id},'meeting_set')" class="${s.status === 'meeting_set' ? 'sel' : ''}">📅 Meeting set up</button>
+            </div>
           </div>` : ''}
       </div>
       ${s.origin === 'calendar'
         ? ''
-        : `<div class="chk ${s.status !== 'scheduled' ? s.status : ''}" onclick="toggleOutcomePanel(${s.id})">
-             ${CHK_GLYPH[s.status] || ''}
-           </div>`}
+        : `<button class="update-btn ${s.status !== 'scheduled' ? 'resolved' : ''}" onclick="toggleOutcomePanel(${s.id})">${openOutcomeId === s.id ? 'Close' : 'Update'}</button>`}
     </div>
   `).join('');
 }
@@ -511,11 +534,19 @@ async function chooseOutcome(id, outcome) {
   const comment = (commentEl && commentEl.value.trim()) || null;
   const body = { outcome, comment };
   if (outcome === 'needs_followup' || outcome === 'meeting_set') {
-    const dateEl = document.getElementById(`followup-${id}`);
+    const dateEl = document.getElementById(`followupDate-${id}`);
+    const timeEl = document.getElementById(`followupTime-${id}`);
     if (!dateEl.value) { dateEl.focus(); return; }
     body.follow_up_date = dateEl.value;
+    body.follow_up_time = timeEl.value || null;
   }
-  const result = await api('POST', `/slots/${id}/outcome`, body);
+  let result;
+  try {
+    result = await api('POST', `/slots/${id}/outcome`, body);
+  } catch (e) {
+    alert(e.message || 'Could not change this outcome.');
+    return;
+  }
   openOutcomeId = null;
   const notice = document.getElementById('todayNotice');
   if (result.rescheduledSameDay) {

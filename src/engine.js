@@ -58,6 +58,8 @@ function generatePlan(user, inboxItems, fixedEvents = []) {
     .sort((a, b) => a.startMin - b.startMin);
 
   // Build the list of free gaps in the work day, carving out lunch + fixed events.
+  // This array is mutated (pushed into) as preferred-time items are placed below,
+  // so later placements correctly avoid colliding with earlier ones.
   const blocks = [{ start: lunchStart, end: lunchEnd, label: 'lunch' },
     ...fixed.map(f => ({ start: f.startMin, end: f.endMin, label: 'fixed' }))]
     .sort((a, b) => a.start - b.start);
@@ -66,8 +68,40 @@ function generatePlan(user, inboxItems, fixedEvents = []) {
     return findFreeSlot(blocks, workEnd, Math.max(fromMin, workStart), durationMin);
   }
 
-  const items = [...inboxItems].sort((a, b) => (a.priority - b.priority) || (b.duration_min - a.duration_min));
   const slots = [];
+
+  // Items with a preferred_time (e.g. "call back at 3pm") get first claim on
+  // that time, earliest-requested-time first, so they land at/after what was
+  // actually asked for rather than wherever priority order happens to reach.
+  // Anything placed here becomes a block, so the normal pass below naturally
+  // avoids colliding with it.
+  const timedItems = inboxItems
+    .filter(it => it.preferred_time)
+    .sort((a, b) => timeToMin(a.preferred_time) - timeToMin(b.preferred_time));
+  const untimedItems = inboxItems.filter(it => !it.preferred_time);
+
+  for (const it of timedItems) {
+    const wantMin = timeToMin(it.preferred_time);
+    const start = nextFreeSlot(wantMin, it.duration_min);
+    if (start === null) {
+      slots.push({
+        inbox_item_id: it.id, start_time: user.work_end, end_time: user.work_end,
+        text: it.text, type: it.type, status: 'scheduled', overflow: true, origin: 'inbox',
+        priority: it.priority || 2, rollover_count: it.rollover_count || 0
+      });
+      continue;
+    }
+    const end = start + it.duration_min;
+    slots.push({
+      inbox_item_id: it.id, start_time: minToTime(start), end_time: minToTime(end),
+      text: it.text, type: it.type, status: 'scheduled', overflow: false, origin: 'inbox',
+      priority: it.priority || 2, rollover_count: it.rollover_count || 0
+    });
+    blocks.push({ start, end, label: 'preferred-time' });
+    blocks.sort((a, b) => a.start - b.start);
+  }
+
+  const items = [...untimedItems].sort((a, b) => (a.priority - b.priority) || (b.duration_min - a.duration_min));
   let cursor = workStart;
 
   for (const it of items) {

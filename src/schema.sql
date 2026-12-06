@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS inbox_items (
   planned_for TEXT,          -- NULL = still in backlog; else the plan_date it was consumed into
   scheduled_for TEXT,        -- NULL = general backlog, swept into the very next plan generated;
                              -- a date = stays invisible to plan generation until that date
+  preferred_time TEXT,       -- optional "HH:MM" the generator tries to place this at/after on scheduled_for
   comment TEXT,              -- optional free-text note carried forward from a slot outcome
   rollover_count INTEGER NOT NULL DEFAULT 0,  -- how many times this task's lineage has slipped
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -67,7 +68,11 @@ CREATE TABLE IF NOT EXISTS plan_slots (
                                               -- calendar slots are fixed/immovable and never roll over;
                                               -- inbox and manual slots behave the same for rollover purposes
   comment TEXT,                              -- optional free-text note on the outcome
-  rollover_count INTEGER NOT NULL DEFAULT 0  -- how many times this task's lineage has slipped
+  rollover_count INTEGER NOT NULL DEFAULT 0, -- how many times this task's lineage has slipped
+  outcome_artifact_type TEXT,                -- NULL | 'plan_slot' | 'inbox_item' -- what the last
+                                              -- outcome action created, so changing the outcome
+                                              -- again can clean up the old side-effect first
+  outcome_artifact_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS calendar_events (

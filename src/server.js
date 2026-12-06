@@ -104,12 +104,12 @@ route('POST', '/users/:userId/inbox', async (req, res, p, body) => {
   const userId = Number(p.userId);
   const user = one('SELECT * FROM users WHERE id = ?', [userId]);
   if (!user) return send(res, 404, { error: 'user not found' });
-  const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual', scheduled_for = null } = body;
+  const { text, type = 'task', duration_min = 30, priority = 2, source = 'manual', scheduled_for = null, preferred_time = null } = body;
   if (!text) return send(res, 400, { error: 'text required' });
   const info = run(
-    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [user.org_id, userId, text, type, duration_min, priority, source, scheduled_for || null]
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, scheduled_for, preferred_time)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user.org_id, userId, text, type, duration_min, priority, source, scheduled_for || null, preferred_time || null]
   );
   send(res, 201, one('SELECT * FROM inbox_items WHERE id = ?', [Number(info.lastInsertRowid)]));
 });
@@ -125,7 +125,7 @@ route('GET', '/users/:userId/inbox', async (req, res, p) => {
 
 route('PATCH', '/inbox/:id', async (req, res, p, body) => {
   const id = Number(p.id);
-  const fields = ['text', 'type', 'duration_min', 'priority', 'scheduled_for'];
+  const fields = ['text', 'type', 'duration_min', 'priority', 'scheduled_for', 'preferred_time'];
   const updates = []; const vals = [];
   for (const f of fields) {
     if (Object.prototype.hasOwnProperty.call(body, f)) { updates.push(`${f} = ?`); vals.push(body[f] === '' ? null : body[f]); }
@@ -248,6 +248,41 @@ route('DELETE', '/slots/:id', async (req, res, p) => {
   send(res, 200, { ok: true });
 });
 
+// Undoes the side-effect of a slot's previous outcome (if any), so the
+// outcome can be safely changed to something else without leaving a
+// duplicate retry slot or follow-up item behind. Returns null on success,
+// or an error string if the previous artifact already has its OWN outcome
+// (e.g. the retry call was itself marked done) — in that case we refuse,
+// rather than silently delete real progress.
+function cleanupPreviousOutcome(slot) {
+  if (!slot.outcome_artifact_type) return null;
+  if (slot.outcome_artifact_type === 'plan_slot') {
+    const artifact = one('SELECT * FROM plan_slots WHERE id = ?', [slot.outcome_artifact_id]);
+    if (!artifact) return null; // already gone, nothing to clean up
+    if (artifact.status !== 'scheduled') {
+      return `Can't change this outcome: the same-day retry it created ("${artifact.text}" at ${artifact.start_time}) already has its own outcome (${artifact.status}). Resolve or delete that one first.`;
+    }
+    run('DELETE FROM plan_slots WHERE id = ?', [artifact.id]);
+    return null;
+  }
+  if (slot.outcome_artifact_type === 'inbox_item') {
+    const item = one('SELECT * FROM inbox_items WHERE id = ?', [slot.outcome_artifact_id]);
+    if (!item) return null; // already gone
+    if (item.planned_for === null) {
+      run('DELETE FROM inbox_items WHERE id = ?', [item.id]);
+      return null;
+    }
+    const consumedSlot = one('SELECT * FROM plan_slots WHERE inbox_item_id = ?', [item.id]);
+    if (consumedSlot && consumedSlot.status !== 'scheduled') {
+      return `Can't change this outcome: the follow-up item it created ("${item.text}") was already scheduled and marked ${consumedSlot.status}. Resolve or delete that one first.`;
+    }
+    if (consumedSlot) run('DELETE FROM plan_slots WHERE id = ?', [consumedSlot.id]);
+    run('DELETE FROM inbox_items WHERE id = ?', [item.id]);
+    return null;
+  }
+  return null;
+}
+
 // Records a richer outcome for a Today-tab slot than plain done/not-done.
 // - done / not_done: just updates the slot (comment optional).
 // - no_answer (attempted contact, nobody picked up): first tries to find a
@@ -256,38 +291,48 @@ route('DELETE', '/slots/:id', async (req, res, p) => {
 //   if nothing fits before work_end does it fall back to the normal
 //   next-generated-plan backlog.
 // - needs_followup / meeting_set (call happened, but needs a future touch):
-//   requires a follow_up_date; creates a dated Inbox item for that date
-//   right away, so it doesn't depend on Close Out day ever being tapped.
-// In every case the original slot keeps its own status (for today's
-// history) and closeOutDay() knows not to roll these over a second time.
+//   requires a follow_up_date (an optional follow_up_time is honored by the
+//   generator as a preferred placement time); creates a dated Inbox item for
+//   that date right away, so it doesn't depend on Close Out day ever being
+//   tapped.
+// The outcome can be changed again later (e.g. "no answer" -> "done" once
+// you actually reach them): cleanupPreviousOutcome() removes whatever the
+// earlier choice created first, so nothing is left duplicated.
 route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
   const slotId = Number(p.id);
   const slot = one('SELECT * FROM plan_slots WHERE id = ?', [slotId]);
   if (!slot) return send(res, 404, { error: 'slot not found' });
-  const { outcome, comment = null, follow_up_date = null } = body;
+  const { outcome, comment = null, follow_up_date = null, follow_up_time = null } = body;
   const validOutcomes = ['done', 'not_done', 'no_answer', 'needs_followup', 'meeting_set'];
   if (!validOutcomes.includes(outcome)) return send(res, 400, { error: 'invalid outcome' });
+
+  if (slot.status !== 'scheduled') {
+    const cleanupErr = cleanupPreviousOutcome(slot);
+    if (cleanupErr) return send(res, 409, { error: cleanupErr });
+  }
 
   const plan = one('SELECT * FROM plans WHERE id = ?', [slot.plan_id]);
   const user = one('SELECT * FROM users WHERE id = ?', [plan.user_id]);
   const durationMin = timeToMin(slot.end_time) - timeToMin(slot.start_time);
 
   if (outcome === 'done' || outcome === 'not_done') {
-    run('UPDATE plan_slots SET status = ?, comment = ? WHERE id = ?', [outcome, comment, slotId]);
+    run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = NULL, outcome_artifact_id = NULL WHERE id = ?',
+      [outcome, comment, slotId]);
     return send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
   }
 
   if (outcome === 'no_answer') {
     const otherSlots = all('SELECT * FROM plan_slots WHERE plan_id = ? AND id != ?', [slot.plan_id, slotId]);
     const retry = findSameDayRetrySlot(user, otherSlots, timeToMin(slot.end_time), Math.max(5, durationMin));
-    run('UPDATE plan_slots SET status = ?, comment = ? WHERE id = ?', ['no_answer', comment, slotId]);
     const nextRolloverCount = (slot.rollover_count || 0) + 1;
     if (retry) {
-      run(
+      const info = run(
         `INSERT INTO plan_slots (plan_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count)
          VALUES (?, NULL, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?)`,
         [slot.plan_id, retry.start_time, retry.end_time, slot.text, slot.type, slot.priority, nextRolloverCount]
       );
+      run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = ?, outcome_artifact_id = ? WHERE id = ?',
+        ['no_answer', comment, 'plan_slot', Number(info.lastInsertRowid), slotId]);
       return send(res, 200, {
         rescheduledSameDay: true, at: retry.start_time,
         slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]),
@@ -296,23 +341,26 @@ route('POST', '/slots/:id/outcome', async (req, res, p, body) => {
     }
     // No room left today — move straight to the backlog for the next
     // generated plan, same as closeOutDay's rollover would do.
-    run(
+    const info = run(
       `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, rollover_count)
        VALUES (?, ?, ?, ?, ?, 1, 'rollover', ?, ?)`,
       [user.org_id, plan.user_id, slot.text, slot.type, Math.max(5, durationMin), comment, nextRolloverCount]
     );
+    run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = ?, outcome_artifact_id = ? WHERE id = ?',
+      ['no_answer', comment, 'inbox_item', Number(info.lastInsertRowid), slotId]);
     return send(res, 200, { rescheduledSameDay: false, movedToBacklog: true, slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
   }
 
   // needs_followup / meeting_set
   if (!follow_up_date) return send(res, 400, { error: 'follow_up_date required for this outcome' });
-  run('UPDATE plan_slots SET status = ?, comment = ? WHERE id = ?', [outcome, comment, slotId]);
-  run(
-    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, scheduled_for, rollover_count)
-     VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?)`,
+  const infoFu = run(
+    `INSERT INTO inbox_items (org_id, user_id, text, type, duration_min, priority, source, comment, scheduled_for, preferred_time, rollover_count)
+     VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?)`,
     [user.org_id, plan.user_id, slot.text, outcome === 'meeting_set' ? 'meeting' : 'followup',
-      Math.max(5, durationMin), slot.priority || 2, comment, follow_up_date, (slot.rollover_count || 0) + 1]
+      Math.max(5, durationMin), slot.priority || 2, comment, follow_up_date, follow_up_time || null, (slot.rollover_count || 0) + 1]
   );
+  run('UPDATE plan_slots SET status = ?, comment = ?, outcome_artifact_type = ?, outcome_artifact_id = ? WHERE id = ?',
+    [outcome, comment, 'inbox_item', Number(infoFu.lastInsertRowid), slotId]);
   send(res, 200, { slot: one('SELECT * FROM plan_slots WHERE id = ?', [slotId]) });
 });
 

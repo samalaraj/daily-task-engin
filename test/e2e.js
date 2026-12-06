@@ -66,7 +66,7 @@ const { chromium } = require('/opt/npm-tools/node_modules/playwright');
   // --- Add a manual slot on Plan tab ---
   await page.click('nav button[data-tab="plan"]');
   await page.waitForTimeout(200);
-  await page.click('button:has-text("Add empty slot")');
+  await page.click('button:has-text("Add something not in your Inbox")');
   await page.waitForTimeout(300);
   const slotTexts2 = await page.$$eval('#planList input[type="text"]', els => els.map(e => e.value));
   if (!slotTexts2.includes('New item')) throw new Error('FAILED: manual slot not added');
@@ -87,13 +87,13 @@ const { chromium } = require('/opt/npm-tools/node_modules/playwright');
   console.log('[today items]', todayText);
   if (!todayText.includes('Pay flour-mill vendor invoice')) throw new Error('FAILED: today view missing scheduled item');
 
-  // Open the outcome panel (tapping the status circle) and mark it Done
-  await page.click('#todayList .chk');
+  // Open the outcome panel (tapping Update) and mark it Done
+  await page.click('#todayList .update-btn');
   await page.waitForTimeout(200);
   await page.click('#todayList .outcome-panel button:has-text("Done")');
   await page.waitForTimeout(300);
-  const chkClass = await page.getAttribute('#todayList .chk', 'class');
-  if (!chkClass.includes('done')) throw new Error('FAILED: choosing Done in the outcome panel did not mark the slot done');
+  const statusBadge = await page.textContent('#todayList .status-badge');
+  if (!statusBadge.includes('Done')) throw new Error('FAILED: choosing Done in the outcome panel did not mark the slot done');
   console.log('[marked done OK]');
 
   // Close out the day
