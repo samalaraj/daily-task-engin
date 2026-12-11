@@ -1,0 +1,7 @@
+{
+  "name": "planahead-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Small on-phone AI for PlanAhead's Talk (Gemma 3 1B via Google LiteRT-LM), the same module as SamalaCare's.",
+  "main": "src/index.ts"
+}

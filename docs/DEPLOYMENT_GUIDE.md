@@ -75,6 +75,32 @@ iPhone build problems show up early. Uploading to TestFlight needs an Apple Deve
 same signing setup as SamalaCare's `ios.yml` workflow; that workflow can be copied across once the
 Apple secrets are added to this repository.
 
+## Part 8b. The small AI model for Talk (optional)
+
+Talk (the 🎙️ button) understands what you say with a built-in reader that always works. Like
+SamalaCare, it can also use a small AI, Google's **Gemma 3 1B**, which runs on the device itself,
+works offline and is free:
+
+- **Android phones and iPhones** with about 6 GB of memory or more (Android 11 or later).
+- **Browsers on a computer:** Chrome or Edge on a computer that supports WebGPU.
+
+Each phone or browser downloads its model from your server once. The phone and browser files differ
+(they are the same files SamalaCare uses, under new names):
+
+| For | File to download from Hugging Face | Save it on the server as | Size |
+|---|---|---|---|
+| Android and iPhone | `gemma3-1b-it-int4.litertlm` | `deploy/models/planahead-model.litertlm` | about 530 MB |
+| Browser | `gemma3-1b-it-int4-web.task` | `deploy/models/planahead-model-web.task` | about 700 MB |
+
+1. Create a free account at https://huggingface.co and open https://huggingface.co/litert-community/Gemma3-1B-IT
+2. Click to **accept Google's Gemma terms** (needed once).
+3. Under **Files**, download the two files above and copy them into `/opt/planahead/deploy/models/`
+   with the new names. If SamalaCare runs on the same server, you can copy its two files instead.
+   From your computer: `scp gemma3-1b-it-int4-web.task azureuser@<IP>:/opt/planahead/deploy/models/planahead-model-web.task`
+
+No restart is needed. In the app, open **Settings**, find **Talk**, and tap **Download**.
+If you skip this step, Talk still works with the built-in reader.
+
 ## Part 9. Day-to-day care
 
 - **Backups:** `deploy/backup.sh` saves the database to `deploy/backups/` and keeps the last 14. Run it

@@ -3,6 +3,8 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import { PlanAheadApp, type PlatformServices } from '@planahead/core';
+import { makeWebAi } from './webAi';
+import { webSpeech } from './webSpeech';
 
 // Browser versions of the few platform pieces. Everything else is shared with the phone app.
 
@@ -26,6 +28,8 @@ function makeServices(): PlatformServices {
       async set(k, v) { window.localStorage.setItem(k, v); },
       async remove(k) { window.localStorage.removeItem(k); },
     },
+    speech: webSpeech,
+    ai: makeWebAi(server),
     phone: {
       call(n) { window.location.href = `tel:${n}`; },
       openUrl(u) { window.open(u, '_blank', 'noopener'); },

@@ -70,6 +70,7 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:-${DOMAIN}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./models:/srv/models:ro
       - caddydata:/data
       - caddyconfig:/config
 

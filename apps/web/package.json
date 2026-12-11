@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@mediapipe/tasks-genai": "^0.10.30",
     "@planahead/core": "0.1.0",
     "next": "16.5.1",
     "react": "19.3.0",

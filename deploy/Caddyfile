@@ -14,6 +14,13 @@
 		reverse_proxy api:8080
 	}
 
+	# The small AI model files for Talk (downloaded once by each phone or browser). Not compressed,
+	# so the download shows its progress. See "The small AI model" in docs/DEPLOYMENT_GUIDE.md.
+	handle_path /models/* {
+		root * /srv/models
+		file_server
+	}
+
 	# The browser app
 	handle {
 		encode gzip

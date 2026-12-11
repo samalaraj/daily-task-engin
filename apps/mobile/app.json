@@ -17,7 +17,9 @@
       "buildNumber": "1",
       "supportsTablet": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSSpeechRecognitionUsageDescription": "Your words are turned into text on this iPhone, so you don't have to type.",
+        "NSMicrophoneUsageDescription": "PlanAhead listens when you tap Talk, so you can plan your day by voice."
       }
     },
     "android": {
@@ -30,7 +32,8 @@
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -39,6 +42,17 @@
         "expo-notifications",
         {
           "color": "#4457E0"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "PlanAhead listens when you tap Talk, so you can plan your day by voice.",
+          "speechRecognitionPermission": "Your words are turned into text on this phone, so you don't have to type.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.tts"
+          ]
         }
       ],
       [
@@ -52,7 +66,8 @@
             "deploymentTarget": "16.4"
           }
         }
-      ]
+      ],
+      "./plugins/withLitertKotlinFix"
     ],
     "extra": {
       "serverUrl": "https://planahead.example.in"
