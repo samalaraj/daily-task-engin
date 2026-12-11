@@ -11,6 +11,11 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.source_files = '**/*.swift'
 
+  # Google's LiteRT-LM framework has no x86_64 (Intel) simulator slice, so the simulator build is
+  # arm64 only (Apple-silicon Macs). Real iPhones are always arm64.
+  s.pod_target_xcconfig = { 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'x86_64' }
+  s.user_target_xcconfig = { 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'x86_64' }
+
   # Google's LiteRT-LM Swift package (a prebuilt framework), through React Native's helper.
   spm_dependency(s,
     url: 'https://github.com/google-ai-edge/LiteRT-LM',
