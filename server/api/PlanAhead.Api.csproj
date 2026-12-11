@@ -12,6 +12,7 @@
     <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="Dapper" Version="2.1.100" />
     <PackageReference Include="MailKit" Version="4.18.2" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
     <PackageReference Include="WebPush" Version="1.0.12" />
     <!-- WebPush asks for an old Newtonsoft.Json with a known security problem; use the fixed one. -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />

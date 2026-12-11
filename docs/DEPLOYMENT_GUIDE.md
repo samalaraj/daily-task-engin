@@ -30,7 +30,8 @@ cp .env.example .env
 nano .env
 ```
 
-Set `DOMAIN`, `PUBLIC_URL` and `DB_PASSWORD`. Leave `DEMO_LINKS=true` for a first try: the
+Set `DOMAIN`, `PUBLIC_URL`, `DB_PASSWORD` and `POWERSYNC_DB_PASSWORD` (a second, different long
+random password, for the sync service's read-only database user). Leave `DEMO_LINKS=true` for a first try: the
 verification link then appears on the sign-up screen, so you can try the app before email is set up.
 
 ## Part 5. Start everything
@@ -41,7 +42,17 @@ docker compose ps          # all should be "running"
 curl https://plan.yourcompany.in/api/health
 ```
 
-Open `https://plan.yourcompany.in`, sign up, and log in.
+Open `https://plan.yourcompany.in`, sign up, and log in. The line under your name should say
+"Synced" after a few seconds: that is PowerSync keeping a copy on the device for offline use.
+If it stays on "Offline", check `docker compose logs powersync`.
+
+> Already running PlanAhead from before offline sync was added? The database user for PowerSync is
+> only made when the database is first created. Make it once by hand (use your POWERSYNC_DB_PASSWORD):
+>
+> ```bash
+> docker compose exec postgres psql -U planahead -d planahead -c "CREATE ROLE powersync_role WITH REPLICATION LOGIN PASSWORD 'your-powersync-password'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO powersync_role; ALTER DEFAULT PRIVILEGES FOR ROLE planahead IN SCHEMA public GRANT SELECT ON TABLES TO powersync_role; CREATE DATABASE powersync_storage OWNER powersync_role;"
+> docker compose up -d
+> ```
 
 ### Part 5b. If the server already runs nginx (or SamalaCare's Caddy)
 

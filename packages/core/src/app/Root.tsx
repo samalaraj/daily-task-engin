@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { AppProvider, Tab, useApp } from './AppContext';
+import { AppProvider, Tab, useApp, type SyncState } from './AppContext';
 import type { PlatformServices } from '../services';
 import { colors } from '../theme';
 import { Gap, Screen, T } from '../ui/kit';
@@ -15,6 +15,30 @@ const TABS: Array<[Tab, string, string]> = [
   ['create', '＋', 'Create'], ['plan', '▦', 'Plan'], ['today', '✓', 'Today'], ['contacts', '☺', 'Contacts'], ['settings', '⚙', 'Settings'],
 ];
 
+/** One line under the name: whether changes are saved on the server yet, or waiting for internet. */
+export function syncLabel(s: SyncState): { text: string; tone: 'ok' | 'busy' | 'offline' } | null {
+  if (!s.available) return null;
+  const waiting = s.pending === 1 ? '1 change waiting to sync' : `${s.pending} changes waiting to sync`;
+  if (!s.connected) {
+    if (!s.hasSynced) return { text: 'Offline · connect once to keep a copy on this device', tone: 'offline' };
+    return { text: s.pending ? `Offline · ${waiting}` : 'Offline · working from this device', tone: 'offline' };
+  }
+  if (s.busy || s.pending) return { text: s.pending ? `Syncing · ${waiting}` : 'Syncing…', tone: 'busy' };
+  return { text: 'Synced', tone: 'ok' };
+}
+
+function SyncLine() {
+  const { sync, syncNow } = useApp();
+  const l = syncLabel(sync);
+  if (!l) return null;
+  const color = l.tone === 'ok' ? colors.good : l.tone === 'busy' ? colors.accent : colors.amber;
+  return (
+    <Pressable onPress={syncNow} accessibilityRole="button" accessibilityLabel={`${l.text}. Tap to sync now.`} testID="sync-status">
+      <T small bold style={{ color }}>{l.tone === 'offline' ? '○ ' : '● '}{l.text}</T>
+    </Pressable>
+  );
+}
+
 function Shell() {
   const { ready, me, tab, setTab, toast } = useApp();
   if (!ready) return <Screen><Gap h={80} /><T center mut>Getting things ready…</T></Screen>;
@@ -25,6 +49,7 @@ function Shell() {
       <View style={{ paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.bg }}>
         <T bold large>PlanAhead</T>
         <T small mut>{me.name}</T>
+        <SyncLine />
       </View>
       <Screen>{body}</Screen>
       {toast ? (

@@ -16,8 +16,15 @@ public static class PlanService
         return (await c.ExecuteScalarAsync<string>(
             @"INSERT INTO plan(id, org_id, user_id, plan_date) VALUES (@id, @org, @uid, @date)
               ON CONFLICT (user_id, plan_date) DO UPDATE SET plan_date=excluded.plan_date RETURNING id",
-            new { id = Ids.New(), org = user.OrgId, uid = user.Id, date }, tx))!;
+            new { id = PlanId(user.Id, date), org = user.OrgId, uid = user.Id, date }, tx))!;
     }
+
+    /// <summary>
+    /// A day's plan has the same id on the server and on every device ("&lt;user&gt;:&lt;date&gt;"), so a phone
+    /// that starts a day while offline and the server's evening sweep make the same row, not two.
+    /// The same goes for a closed day in day_history.
+    /// </summary>
+    public static string PlanId(string userId, string date) => $"{userId}:{date}";
 
     public static Task<IEnumerable<Slot>> SlotsAsync(IDbConnection c, string planId, IDbTransaction? tx = null) =>
         c.QueryAsync<Slot>("SELECT * FROM plan_slot WHERE plan_id=@planId ORDER BY start_time", new { planId }, tx);
@@ -183,7 +190,7 @@ public static class PlanService
         await c.ExecuteAsync(
             @"INSERT INTO day_history(id, org_id, user_id, plan_date, planned_count, done_count, not_done_count)
               VALUES (@id, @org, @uid, @date, @planned, @done, @notDone)",
-            new { id = Ids.New(), org = user.OrgId, uid = user.Id, date, planned = r.PlannedCount, done = r.DoneCount, notDone = r.NotDoneCount }, tx);
+            new { id = PlanId(user.Id, date), org = user.OrgId, uid = user.Id, date, planned = r.PlannedCount, done = r.DoneCount, notDone = r.NotDoneCount }, tx);
         foreach (var it in r.RolloverItems)
             await NewItemAsync(c, user, tx, it.Text, it.Type, it.DurationMin, 1, "rollover", it.Comment, rolloverCount: it.RolloverCount);
         // Rolled-over slots are now back in the backlog; mark them so closing twice doesn't duplicate them.

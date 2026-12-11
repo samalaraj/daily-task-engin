@@ -1,3 +1,5 @@
+import type { AbstractPowerSyncDatabase } from '@powersync/common';
+
 /**
  * The few things that differ between the phone app and the browser app.
  * Each app provides these; every screen and rule is shared (packages/core).
@@ -23,6 +25,13 @@ export interface PlatformServices {
     set(key: string, value: string): Promise<void>;
     remove(key: string): Promise<void>;
   };
+
+  /**
+   * Opens (or reopens) this person's own copy of their data on the device, so PlanAhead works with
+   * no internet (PowerSync: op-sqlite on phones, wa-sqlite in the browser). Without it, the app only
+   * uses the server.
+   */
+  openDatabase?(userId: string): Promise<AbstractPowerSyncDatabase>;
 
   /** Speech to text and text to speech. The Voice AI work builds on this. */
   speech?: {

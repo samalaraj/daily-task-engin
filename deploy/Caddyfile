@@ -14,6 +14,15 @@
 		reverse_proxy api:8080
 	}
 
+	# PowerSync (offline copy and sync for phones and browsers). Its client always uses these paths.
+	# flush_interval -1 keeps the live sync stream flowing instead of buffering it.
+	@powersync path /sync/* /write-checkpoint*
+	handle @powersync {
+		reverse_proxy powersync:8080 {
+			flush_interval -1
+		}
+	}
+
 	# The browser app
 	handle {
 		encode gzip

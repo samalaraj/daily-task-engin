@@ -1,6 +1,7 @@
 using PlanAhead.Api;
 using PlanAhead.Api.Auth;
 using PlanAhead.Api.Messaging;
+using PlanAhead.Api.Sync;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +13,8 @@ builder.Services.AddSingleton<SessionService>();
 builder.Services.AddSingleton<EmailSender>();
 builder.Services.AddSingleton<PushSender>();
 builder.Services.AddSingleton<RequireUser>();
+builder.Services.AddSingleton<SigningKeys>();
+builder.Services.AddSingleton<UploadHandler>();
 builder.Services.AddHttpClient();
 builder.Services.AddHostedService<SchedulerService>();
 
@@ -34,6 +37,8 @@ var app = builder.Build();
 await app.Services.GetRequiredService<Db>().MigrateAsync(app.Logger);
 // Make sure the Web Push key exists.
 app.Services.GetRequiredService<PushSender>();
+// Make sure the sync signing key exists (PowerSync fetches its public half on start).
+app.Services.GetRequiredService<SigningKeys>();
 
 app.UseCors();
 
@@ -59,6 +64,7 @@ app.MapGet("/api/info", (Microsoft.Extensions.Options.IOptions<AppOptions> o) =>
 
 AuthEndpoints.Map(app);
 PlanEndpoints.Map(app);
+SyncEndpoints.Map(app);
 
 app.Run();
 
