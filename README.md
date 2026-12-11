@@ -1,100 +1,69 @@
-# Daily Task Engine — Phase 0
+# PlanAhead
 
-The shared backend behind: your personal daily planner, your team's version
-later, a freemium public version if you go that way, and (down the line)
-the "Today" / "Evening plan" screens in the Rythu OS farmer app.
+Your day, planned the evening before. Capture tasks, meetings and follow-ups; PlanAhead time-blocks
+them around your work hours, lunch and fixed calendar events, reminds you before each one, and rolls
+whatever didn't get done into tomorrow at high priority. Works on **Android**, **iPhone** and in the
+**browser**, with the same screens on all three.
 
-Zero external dependencies — runs on plain Node 22 (`http` + built-in
-`node:sqlite`). No `npm install` needed, which matters in sandboxes without
-network access, and means there's nothing to break on upgrade before we
-choose a production stack.
+PlanAhead is built the same way as SamalaCare, so both apps share one set of tools, one way to deploy
+and one way to build the phone apps.
 
-## Run it
+## How it's built
 
-```
-node src/server.js
-```
+| Part | Folder | What it is |
+|---|---|---|
+| Shared screens and logic | `packages/core` | React Native screens used by both apps, the scheduling engine (`src/logic/engine.ts`) and its tests, and the API client |
+| Phone app | `apps/mobile` | Expo (React Native) for Android and iPhone |
+| Browser app | `apps/web` | Next.js, showing the same screens through react-native-web; installable, with browser reminders |
+| Middle layer | `server/api` | .NET (ASP.NET Core): accounts, plans, the evening sweep, outcomes, reminders (phone push, Web Push, email) |
+| Database | `server/db` | PostgreSQL tables (applied automatically on start) |
+| Deployment | `deploy` | Docker Compose with PostgreSQL, the API and Caddy (https), for Azure or your own server |
+| Checks and builds | `.github/workflows` | Tests on every pull request, the Android APK (with an emulator launch check), the iPhone build check |
 
-Starts on `http://localhost:4100`, SQLite file at `data/engine.db`.
+Offline sync (PowerSync) and the Voice AI are being added in their own pieces of work on top of this layout.
 
-## Talk (voice assistant)
+## Guides
 
-The 🎙️ button on every screen opens **Talk**, which works the same way as
-SamalaCare's: tap and talk (or type), see "What I heard", fix or remove
-anything, then save. Replies are read aloud (you can switch that off).
+- [Deployment guide](docs/DEPLOYMENT_GUIDE.md): the server, the Android app and the iPhone app.
+- [Changes](CHANGELOG.md)
 
-- "Call the bank tomorrow at 10 and meeting with Ravi on Friday from 3 to 4 pm"
-  adds two items (`POST /inbox`, `source: voice`) with their dates and times.
-- "I finished the gym" or "mark call the bank as done" marks today's slot done
-  (`POST /slots/:id/outcome`).
-- "What's on tomorrow?" or "What's next?" reads the plan back.
+## For developers
 
-It works in the installed app on Android and iPhone and in the browser.
-Speech-to-text and read-aloud use the phone's or browser's own speech
-services. The words are understood on the device by the built-in reader in
-`web/voice-reader.js`, with no AI service and no extra network calls. Where a
-browser has no speech recognition (Firefox, some iPhone home-screen apps),
-Talk opens with a text box, and the keyboard's 🎤 dictation works there.
-
-```
-npm test                                    # voice reader tests
-node src/server.js & node test/voice-e2e.js # Talk flow in a headless browser
+```bash
+npm install
+npm test                  # scheduling engine tests
+npm run typecheck
+npm run web:dev           # browser app on http://localhost:3000 (set NEXT_PUBLIC_SERVER_URL to the API)
+cd apps/mobile && npx expo run:android
+cd deploy && cp .env.example .env && docker compose up -d   # the whole server
 ```
 
-## Model
+API tests against a running API and PostgreSQL (the API needs `App__DemoLinks=true`):
 
-- **organizations** — a tenant. You personally, your team, a future
-  freemium customer, or one Rythu OS village cluster are all just rows here.
-- **users** — belong to an org; carry their own work hours (so a flexible
-  freelancer and a 9-to-6 team member each get correctly time-blocked days).
-- **inbox_items** — the backlog: tasks/meetings/follow-ups not yet placed
-  into a day. `planned_for` is NULL while unscheduled, and set to a date
-  once consumed into that day's plan (so re-generating the same evening's
-  plan is safe, and the backlog view never shows items twice).
-- **calendar_events** — fixed, immovable blocks (synced from Google/Outlook/
-  Apple later). The planner schedules *around* these; they're never
-  editable or rolled over, since the calendar is their source of truth.
-- **plans / plan_slots** — one plan per user per date; each slot is either
-  tied to an inbox item (`inbox_item_id` set) or a fixed calendar event
-  (`inbox_item_id` NULL).
-- **day_history** — planned/done/not-done counts per day, for the trend
-  view.
+```bash
+dotnet run --project server/api     # with ConnectionStrings__Main set
+API_URL=http://localhost:5080 node --test server/tests/api.test.mjs
+```
 
-## API (v0, JSON over HTTP)
+## API (JSON over HTTPS, `Authorization: Bearer <session token>`)
 
 | Route | What it does |
 |---|---|
-| `POST /orgs` | create a tenant |
-| `POST /orgs/:orgId/users` | add a person, with their work hours |
-| `POST /users/:userId/inbox` | capture a task/meeting/follow-up |
-| `GET /users/:userId/inbox` | current backlog (unscheduled) |
-| `POST /users/:userId/calendar-events` | add a fixed block for a date |
-| `POST /users/:userId/plans/generate` | **the 8pm run** — time-slots the backlog around fixed events |
-| `GET /users/:userId/plans/:date` | fetch a day's plan |
-| `PATCH /slots/:id` | mark a slot done / not_done |
-| `POST /users/:userId/plans/:date/close` | close the day: tallies done/not-done, rolls the rest back into the backlog at bumped priority |
-| `GET /users/:userId/history` | last 30 days' done-rate |
+| `POST /api/auth/signup`, `GET /api/auth/verify`, `POST /api/auth/resend` | email + password accounts with a verification link |
+| `POST /api/auth/login`, `POST /api/auth/signout` | one session per device |
+| `GET/PATCH /api/me` | work hours, lunch, "plan tomorrow at", reminders, quiet hours, business card |
+| `POST /api/me/devices` | register a phone (Expo) or browser (Web Push) for reminders |
+| `GET/POST /api/inbox`, `PATCH/DELETE /api/inbox/{id}` | the backlog; an item with a date goes straight into that day |
+| `GET /api/plans/{date}`, `POST /api/plans/{date}/sweep` | a day's plan; place the backlog into it |
+| `POST /api/plans/{date}/slots`, `POST /api/plans/{date}/close` | add a block; close the day (unfinished work rolls over) |
+| `PATCH/DELETE /api/slots/{id}`, `POST /api/slots/{id}/outcome` | edit a block; done / not done / no answer / follow up / meeting set |
+| `GET/POST /api/contacts`, `PATCH/DELETE /api/contacts/{id}`, `GET /api/contacts/{id}/followups` | people met at events, with linked follow-ups |
+| `POST /api/calendar-events` | a fixed block from a calendar |
+| `GET /api/history`, `GET /api/search?q=` | done-rate per day; search everything |
 
-## Why this shape
+## The original version
 
-The scheduling + rollover logic lives in `src/engine.js` as plain functions
-with no I/O — so the *exact same* functions can sit under a voice-driven
-front-end later (Rythu OS's evening-plan call, per
-`Bharatham-Rythu-4-BRD-and-Product-Specification-v1.md` F-08) without
-rewriting the core. The HTTP layer in `src/server.js` is deliberately thin
-and replaceable.
-
-## What's deliberately NOT here yet
-
-- **Auth** — every call trusts the org/user IDs in the URL. Fine for local
-  testing; a real multi-tenant or freemium rollout needs real
-  authentication before this touches the internet.
-- **Two-way calendar sync** — `calendar-events` is written-to only; the
-  actual Google/Outlook/Apple sync connector is a separate, later piece.
-- **Push notifications / the 8pm trigger itself** — this engine does the
-  *scheduling*, not the clock. A scheduler (cron, or the Claude scheduled-
-  task mechanism) needs to call `/plans/generate` at the right time.
-- **Production database** — SQLite is for Phase 0 only; Postgres is the
-  natural next step (and lines up with the Postgres choice already made in
-  `Review/Software-Architecture-Single-Window-v1.md` for the rest of the
-  Samala stack).
+The first version (a single Node server with SQLite in `src/`, and one HTML page in `web/`) is still in
+the repository and still runs with `npm start`, so the current Render site keeps working until the new
+server is deployed. Its icons and install manifest are reused by the browser app. Moving existing
+accounts and data from the old SQLite file to PostgreSQL is a separate step, not done yet.

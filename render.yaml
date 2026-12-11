@@ -6,7 +6,9 @@ services:
     name: daily-task-engine
     runtime: node
     plan: starter          # smallest paid tier; required for the disk below
-    buildCommand: npm install --omit=dev
+    # The original server needs no packages. Installing would pull in the phone and browser
+    # app tools (npm workspaces), which this service doesn't use.
+    buildCommand: node --version
     startCommand: node src/server.js
     envVars:
       - key: DATA_DIR

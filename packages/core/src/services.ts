@@ -1,0 +1,47 @@
+/**
+ * The few things that differ between the phone app and the browser app.
+ * Each app provides these; every screen and rule is shared (packages/core).
+ */
+export interface SpeechHandlers {
+  onPartial?: (text: string) => void;
+  onFinal: (text: string) => void;
+  onError?: (message: string) => void;
+  onEnd?: () => void;
+}
+
+export interface PlatformServices {
+  platform: 'android' | 'ios' | 'web';
+  /** Default server address. The browser app uses its own address. */
+  defaultServerUrl: string;
+  /** Whether people may change the server address (phone apps only). */
+  canChangeServer: boolean;
+  /** Shown in Settings, e.g. "0.2.0 (Android, build 14)". */
+  version: string;
+
+  storage: {
+    get(key: string): Promise<string | null>;
+    set(key: string, value: string): Promise<void>;
+    remove(key: string): Promise<void>;
+  };
+
+  /** Speech to text and text to speech. The Voice AI work builds on this. */
+  speech?: {
+    available(): Promise<boolean>;
+    start(handlers: SpeechHandlers): Promise<() => void>;
+    say(text: string): void;
+    stopSaying(): void;
+  };
+
+  phone: {
+    call(number: string): void;
+    openUrl(url: string): void;
+  };
+
+  /** Reminders: asks permission and returns a token the server can send to, or null. */
+  notifications?: {
+    register(vapidPublicKey: string | null): Promise<{ kind: 'expo' | 'webpush'; token: string; keys?: { p256dh: string; auth: string } } | null>;
+  };
+
+  /** Fires when the app comes back to the front, so screens can refresh. Returns an unsubscribe function. */
+  onForeground?(handler: () => void): () => void;
+}

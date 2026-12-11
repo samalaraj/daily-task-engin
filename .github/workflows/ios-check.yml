@@ -1,0 +1,45 @@
+name: iPhone build check
+
+# Builds the iPhone app for the iPhone simulator on a Mac, without signing and without uploading.
+# It needs no Apple account or secrets, and catches iPhone build errors early.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ['apps/mobile/**', 'packages/core/**', '.github/workflows/ios-check.yml']
+
+jobs:
+  simulator-build:
+    runs-on: xcode-27  # Expo SDK 58 needs Xcode 27 (same runner as SamalaCare)
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: xcodebuild -version
+      - run: npm ci --no-audit --no-fund
+      - name: Make the iPhone project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform ios --clean
+      - name: Build for the iPhone simulator (Release, no signing)
+        working-directory: apps/mobile/ios
+        run: |
+          set +e
+          xcodebuild -workspace PlanAhead.xcworkspace -scheme PlanAhead -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build > $RUNNER_TEMP/build.log 2>&1
+          CODE=$?
+          echo "=== First errors ==="
+          grep -n -B2 -A6 -E "error:|fatal error" $RUNNER_TEMP/build.log | head -150
+          echo "=== End of log ==="
+          tail -40 $RUNNER_TEMP/build.log
+          exit $CODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-build-log
+          path: ${{ runner.temp }}/build.log
