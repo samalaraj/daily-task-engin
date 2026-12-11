@@ -17,6 +17,30 @@ node src/server.js
 
 Starts on `http://localhost:4100`, SQLite file at `data/engine.db`.
 
+## Talk (voice assistant)
+
+The 🎙️ button on every screen opens **Talk**, which works the same way as
+SamalaCare's: tap and talk (or type), see "What I heard", fix or remove
+anything, then save. Replies are read aloud (you can switch that off).
+
+- "Call the bank tomorrow at 10 and meeting with Ravi on Friday from 3 to 4 pm"
+  adds two items (`POST /inbox`, `source: voice`) with their dates and times.
+- "I finished the gym" or "mark call the bank as done" marks today's slot done
+  (`POST /slots/:id/outcome`).
+- "What's on tomorrow?" or "What's next?" reads the plan back.
+
+It works in the installed app on Android and iPhone and in the browser.
+Speech-to-text and read-aloud use the phone's or browser's own speech
+services. The words are understood on the device by the built-in reader in
+`web/voice-reader.js`, with no AI service and no extra network calls. Where a
+browser has no speech recognition (Firefox, some iPhone home-screen apps),
+Talk opens with a text box, and the keyboard's 🎤 dictation works there.
+
+```
+npm test                                    # voice reader tests
+node src/server.js & node test/voice-e2e.js # Talk flow in a headless browser
+```
+
 ## Model
 
 - **organizations** — a tenant. You personally, your team, a future
@@ -67,9 +91,6 @@ and replaceable.
   authentication before this touches the internet.
 - **Two-way calendar sync** — `calendar-events` is written-to only; the
   actual Google/Outlook/Apple sync connector is a separate, later piece.
-- **Voice capture/confirm** — out of scope for this engine; it's a
-  front-end concern (speech-to-text in, calls `POST /inbox`; text-to-speech
-  reads the plan back, voice "done" calls `PATCH /slots/:id`).
 - **Push notifications / the 8pm trigger itself** — this engine does the
   *scheduling*, not the clock. A scheduler (cron, or the Claude scheduled-
   task mechanism) needs to call `/plans/generate` at the right time.
