@@ -3,6 +3,16 @@
 Each Android build is named `PlanAhead-android-v<version>-build<number>.apk`. The version and build
 number are shown in the app under **Settings**. The browser version shows the date and time it was built.
 
+## 0.2.0: Talk (Voice AI)
+
+- **Talk**, the same as SamalaCare's: the 🎙️ button on every screen. Say (or type) what you want to plan,
+  check "What I heard", fix anything, and save. It adds tasks, meetings and follow-ups with their days,
+  times, priority and repeats, marks today's items done ("I finished the gym"), and answers "What's on
+  tomorrow?" and "What's next?" out loud.
+- **Small AI on the device** (Gemma 3 1B), downloaded once in **Settings > Talk**: on Android phones and
+  iPhones with about 6 GB of memory, and in Chrome or Edge on a computer. Otherwise, or if the AI is slow
+  or unsure, the built-in reader is used. Nothing you say is sent to an AI service.
+
 ## 0.2.0 (11 December 2026): same architecture as SamalaCare
 
 - **Android and iPhone apps.** An Expo (React Native) app, built by GitHub Actions: an APK on every

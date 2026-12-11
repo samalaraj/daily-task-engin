@@ -42,6 +42,25 @@ export interface PlatformServices {
     register(vapidPublicKey: string | null): Promise<{ kind: 'expo' | 'webpush'; token: string; keys?: { p256dh: string; auth: string } } | null>;
   };
 
+  /** The small AI on this device (Gemma 3 1B), for Talk. Absent where it can't run. */
+  ai?: OnDeviceAi;
+
   /** Fires when the app comes back to the front, so screens can refresh. Returns an unsubscribe function. */
   onForeground?(handler: () => void): () => void;
+}
+
+/** Same shape as SamalaCare's: the phone app runs the model with LiteRT-LM, the browser with MediaPipe (WebGPU). */
+export interface OnDeviceAi {
+  /** Whether this device is strong enough to run the model. */
+  supported(): Promise<{ ok: boolean; reason?: string; ramGb?: number }>;
+  status(): Promise<'missing' | 'downloading' | 'ready'>;
+  /** Downloads the model once from the PlanAhead server. Progress 0..1. */
+  download(serverUrl: string, onProgress: (p: number) => void): Promise<void>;
+  remove(): Promise<void>;
+  /** Runs one prompt and returns the model's text. */
+  generate(prompt: string): Promise<string>;
+  /** Start loading the model early (when Talk opens), so the first answer is quicker. */
+  warmUp?(): void;
+  /** How big the download is, for the Settings card. */
+  downloadLabel: string;
 }

@@ -5,7 +5,12 @@ import type { PlatformServices } from '../services';
 const TOKEN_KEY = 'planahead.session';
 const SERVER_KEY = 'planahead.server';
 
-export type Tab = 'create' | 'plan' | 'today' | 'contacts' | 'settings';
+export type Tab = 'create' | 'plan' | 'today' | 'contacts' | 'settings' | 'talk';
+
+const SETTINGS_KEY = 'planahead.voice';
+/** Choices kept on this device only. */
+export interface DeviceSettings { readAloud: boolean; aiEnabled: boolean }
+const DEFAULT_SETTINGS: DeviceSettings = { readAloud: true, aiEnabled: true };
 
 interface AppState {
   services: PlatformServices;
@@ -24,6 +29,11 @@ interface AppState {
   changed(): void;
   toast: string | null;
   showToast(text: string): void;
+  /** Opens Talk; closeTalk goes back to the tab you were on. */
+  openTalk(): void;
+  closeTalk(): void;
+  settings: DeviceSettings;
+  setSetting<K extends keyof DeviceSettings>(k: K, v: DeviceSettings[K]): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -56,6 +66,8 @@ export function AppProvider({ services, children }: { services: PlatformServices
   const [tab, setTab] = useState<Tab>('today');
   const [version, setVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [settings, setSettings] = useState<DeviceSettings>(DEFAULT_SETTINGS);
+  const lastTab = useRef<Tab>('today');
 
   const api = useMemo(() => new Api(serverUrl, () => tokenRef.current), [serverUrl]);
 
@@ -65,6 +77,7 @@ export function AppProvider({ services, children }: { services: PlatformServices
       const url = saved || services.defaultServerUrl;
       if (saved) setServer(saved);
       tokenRef.current = await services.storage.get(TOKEN_KEY);
+      try { const s = await services.storage.get(SETTINGS_KEY); if (s) setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(s) }); } catch { /* keep defaults */ }
       if (tokenRef.current) {
         try { setMe(await new Api(url, () => tokenRef.current).me()); }
         catch (e) { if ((e as { status?: number }).status === 401) { tokenRef.current = null; await services.storage.remove(TOKEN_KEY); } }
@@ -76,7 +89,12 @@ export function AppProvider({ services, children }: { services: PlatformServices
   useEffect(() => services.onForeground?.(() => setVersion((v) => v + 1)), [services]);
 
   const value: AppState = {
-    services, api, me, setMe, ready, serverUrl, tab, setTab, version, toast,
+    services, api, me, setMe, ready, serverUrl, tab, setTab, version, toast, settings,
+    openTalk() { if (tab !== 'talk') lastTab.current = tab; services.speech?.stopSaying(); setTab('talk'); },
+    closeTalk() { services.speech?.stopSaying(); setTab(lastTab.current); },
+    setSetting(k, v) {
+      setSettings((s) => { const n = { ...s, [k]: v }; services.storage.set(SETTINGS_KEY, JSON.stringify(n)).catch(() => undefined); return n; });
+    },
     async setServerUrl(url) { await services.storage.set(SERVER_KEY, url); setServer(url); },
     async signedIn(token, m) { tokenRef.current = token; await services.storage.set(TOKEN_KEY, token); setMe(m); setTab('today'); },
     async signOut() {

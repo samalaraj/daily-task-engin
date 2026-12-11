@@ -13,7 +13,7 @@
     "web:build": "npm run build -w apps/web",
     "mobile:start": "npm run start -w apps/mobile",
     "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w apps/web && npm run typecheck -w apps/mobile",
-    "test": "npm run test -w packages/core"
+    "test": "npm run test -w packages/core && node --test test/voice.test.js"
   },
   "overrides": {
     "react": "19.3.0",

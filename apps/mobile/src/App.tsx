@@ -7,6 +7,7 @@ import * as Device from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import { colors, PlanAheadApp, type PlatformServices } from '@planahead/core';
+import { makePhoneAi, phoneSpeech } from './phoneVoice';
 
 // Phone versions of the few platform pieces. Every screen is shared with the browser app.
 
@@ -32,6 +33,8 @@ function makeServices(): PlatformServices {
       set: (k, v) => SecureStore.setItemAsync(key(k), v),
       remove: (k) => SecureStore.deleteItemAsync(key(k)),
     },
+    speech: phoneSpeech,
+    ai: makePhoneAi(),
     phone: {
       call(n) { Linking.openURL(`tel:${n}`); },
       openUrl(u) { Linking.openURL(u); },

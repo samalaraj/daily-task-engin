@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "apple"],
+  "android": { "modules": ["com.planahead.ai.PlanAheadAiModule"] },
+  "apple": { "modules": ["PlanAheadAiModule"] }
+}

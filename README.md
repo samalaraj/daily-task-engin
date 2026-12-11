@@ -20,7 +20,32 @@ and one way to build the phone apps.
 | Deployment | `deploy` | Docker Compose with PostgreSQL, the API and Caddy (https), for Azure or your own server |
 | Checks and builds | `.github/workflows` | Tests on every pull request, the Android APK (with an emulator launch check), the iPhone build check |
 
-Offline sync (PowerSync) and the Voice AI are being added in their own pieces of work on top of this layout.
+Offline sync (PowerSync) is being added in its own piece of work on top of this layout.
+
+## Talk (Voice AI)
+
+The 🎙️ button on every screen opens **Talk**, built the same way as SamalaCare's: tap and talk (or
+type), see "What I heard", fix or remove anything, then save. Answers are read aloud.
+
+- "Call the bank tomorrow at 10 and meeting with Ravi on Friday from 3 to 4 pm" adds two items
+  (task and meeting) with their days and times. "It's urgent", "low priority" and "every day" are understood.
+- "I finished the gym" or "mark call the bank as done" marks that item in today's plan done.
+- "What's on tomorrow?" or "What's next?" reads the plan back.
+
+What you say is understood on the device: by the small AI (Google's Gemma 3 1B, downloaded once in
+**Settings > Talk**) where the phone or browser can run it, otherwise by the built-in reader. The AI's
+answer is only used when it agrees with the reader on the days and times you clearly said. Speech to
+text uses the phone's own speech service (`expo-speech-recognition`) or the browser's (Web Speech API).
+
+| Piece | Where |
+|---|---|
+| Built-in reader, AI prompt and checks | `packages/core/src/logic/voice.ts`, `logic/interpret.ts` (tests in `packages/core/test/voice.test.ts`) |
+| Talk screen, Settings card | `packages/core/src/screens/Talk.tsx`, `screens/Settings.tsx` |
+| Phone speech and AI | `apps/mobile/src/phoneVoice.ts`, native module `apps/mobile/modules/planahead-ai` (LiteRT-LM, Android and iPhone) |
+| Browser speech and AI | `apps/web/src/webSpeech.ts`, `apps/web/src/webAi.ts` (MediaPipe on WebGPU) |
+| Model files | `deploy/models/`, served at `/models/` (see the deployment guide, Part 8b) |
+
+`node apps/web/tests/talk.e2e.mjs` runs Talk in a headless browser against the built web app.
 
 ## Guides
 
