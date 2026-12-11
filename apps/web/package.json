@@ -1,0 +1,24 @@
+{
+  "name": "@planahead/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm run assets && next dev --webpack -p 3000",
+    "build": "npm run assets && next build --webpack",
+    "assets": "node scripts/assets.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@planahead/core": "0.1.0",
+    "next": "16.5.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native-web": "~0.21.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "~19.3.3",
+    "@types/react-dom": "~19.3.0",
+    "typescript": "~5.9.3"
+  }
+}

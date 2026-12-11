@@ -1,0 +1,21 @@
+{
+  "name": "@planahead/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Everything shared by the phone app and the browser app: screens, the scheduling engine, and the API client.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0",
+    "react-native": "^0.88.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.3",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3"
+  }
+}

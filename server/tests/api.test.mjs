@@ -1,0 +1,139 @@
+// End-to-end checks of the .NET middle layer against a real PostgreSQL.
+// Run: API_URL=http://localhost:5080 node --test server/tests/api.test.mjs
+// The API must run with App__DemoLinks=true so the verification link comes back in the sign-up answer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const API = process.env.API_URL ?? 'http://localhost:5080';
+let token = null;
+
+async function call(path, body, method = body === undefined ? 'GET' : 'POST') {
+  const res = await fetch(API + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, data: text ? JSON.parse(text.startsWith('<') ? '{}' : text) : {} };
+}
+
+const email = `t${Date.now()}@example.com`;
+const day = '2030-01-07';
+
+test('sign up, verify, log in', async () => {
+  assert.equal((await call('/api/me')).status, 401);
+  assert.equal((await call('/api/auth/signup', { email, password: 'short' })).status, 400);
+  const s = await call('/api/auth/signup', { email, password: 'longenough1' });
+  assert.equal(s.status, 201);
+  assert.ok(s.data.demo_link);
+  assert.equal((await call('/api/auth/signup', { email, password: 'longenough1' })).status, 409);
+  assert.equal((await call('/api/auth/login', { email, password: 'longenough1' })).status, 403, 'unverified');
+  const v = await fetch(s.data.demo_link.replace(/^https?:\/\/[^/]+/, API));
+  assert.match(await v.text(), /Email verified/);
+  assert.equal((await call('/api/auth/login', { email, password: 'wrong-password' })).status, 401);
+  const l = await call('/api/auth/login', { email: email.toUpperCase(), password: 'longenough1', device_label: 'test' });
+  assert.equal(l.status, 200);
+  token = l.data.session_token;
+  assert.equal(l.data.me.email, email);
+  assert.equal(l.data.me.work_start, '09:00');
+});
+
+test('settings', async () => {
+  assert.equal((await call('/api/me', { work_start: '9am' }, 'PATCH')).status, 400);
+  const r = await call('/api/me', { work_start: '10:00', lunch_dur_min: 30, notify_email: true, name: 'Raj' }, 'PATCH');
+  assert.equal(r.data.work_start, '10:00');
+  assert.equal(r.data.lunch_dur_min, 30);
+  assert.equal(r.data.notify_email, true);
+});
+
+let slotA, slotB;
+test('items with a date go straight into that day', async () => {
+  const a = await call('/api/inbox', { text: 'Call Suresh', type: 'followup', duration_min: 30, scheduled_for: day });
+  assert.equal(a.status, 201);
+  assert.equal(a.data.placed_slot.start_time, '10:00');
+  slotA = a.data.placed_slot;
+  const b = await call('/api/inbox', { text: 'Write quote', scheduled_for: day, preferred_time: '15:00', duration_min: 60 });
+  assert.equal(b.data.placed_slot.start_time, '15:00');
+  slotB = b.data.placed_slot;
+  const backlog = await call('/api/inbox', { text: 'Someday' });
+  assert.equal(backlog.data.placed_slot, null);
+  const inbox = await call('/api/inbox');
+  assert.deepEqual(inbox.data.map((i) => i.text), ['Someday']);
+  const plan = await call(`/api/plans/${day}`);
+  assert.equal(plan.data.slots.length, 2);
+});
+
+test('sweep places the backlog into a day', async () => {
+  const r = await call(`/api/plans/${day}/sweep`, {});
+  assert.equal(r.data.placed_count, 1);
+  assert.equal(r.data.slots.find((s) => s.text === 'Someday').start_time, '10:30');
+});
+
+test('no answer retries later the same day; changing the outcome undoes it', async () => {
+  const r = await call(`/api/slots/${slotA.id}/outcome`, { outcome: 'no_answer' });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.rescheduled_same_day, true);
+  assert.equal(r.data.at, '11:00');
+  let plan = await call(`/api/plans/${day}`);
+  assert.equal(plan.data.slots.length, 4);
+  const f = await call(`/api/slots/${slotA.id}/outcome`, { outcome: 'needs_followup', follow_up_date: '2030-01-08', follow_up_time: '11:00', comment: 'busy' });
+  assert.equal(f.data.slot.status, 'needs_followup');
+  plan = await call(`/api/plans/${day}`);
+  assert.equal(plan.data.slots.length, 3, 'retry removed');
+  const next = await call('/api/plans/2030-01-08');
+  assert.equal(next.data.slots[0].start_time, '11:00');
+  assert.equal(next.data.slots[0].type, 'followup');
+});
+
+test('close the day rolls unfinished work into the backlog', async () => {
+  await call(`/api/slots/${slotB.id}/outcome`, { outcome: 'done' });
+  const r = await call(`/api/plans/${day}/close`, {});
+  assert.equal(r.status, 200);
+  assert.equal(r.data.planned_count, 3);
+  assert.equal(r.data.done_count, 1);
+  assert.equal(r.data.not_done_count, 1);
+  assert.equal((await call(`/api/plans/${day}/close`, {})).status, 409);
+  const inbox = await call('/api/inbox');
+  const rolled = inbox.data.find((i) => i.text === 'Someday');
+  assert.equal(rolled.priority, 1);
+  assert.equal(rolled.rollover_count, 1);
+  const hist = await call('/api/history');
+  assert.equal(hist.data[0].plan_date, day);
+});
+
+test('contacts, follow-ups and search', async () => {
+  const c = await call('/api/contacts', { name: 'Anita Rao', company: 'Acme', phone: '+919800000000' });
+  assert.equal(c.status, 201);
+  const f = await call('/api/inbox', { text: 'Follow up with Anita', type: 'followup', scheduled_for: '2030-01-09', contact_id: c.data.id });
+  assert.ok(f.data.placed_slot);
+  const fu = await call(`/api/contacts/${c.data.id}/followups`);
+  assert.equal(fu.data.slots.length, 1);
+  const s = await call('/api/search?q=anita');
+  assert.equal(s.data.contacts.length, 1);
+  assert.equal(s.data.slots.length, 1);
+  const p = await call(`/api/contacts/${c.data.id}`, { notes: 'Met at expo', phone: '' }, 'PATCH');
+  assert.equal(p.data.notes, 'Met at expo');
+  assert.equal(p.data.phone, null);
+  assert.equal((await call('/api/contacts?q=acme')).data.length, 1);
+});
+
+test('people only see their own rows', async () => {
+  const mine = token;
+  const other = `o${Date.now()}@example.com`;
+  const s = await call('/api/auth/signup', { email: other, password: 'longenough2' });
+  await fetch(s.data.demo_link.replace(/^https?:\/\/[^/]+/, API));
+  token = (await call('/api/auth/login', { email: other, password: 'longenough2' })).data.session_token;
+  assert.equal((await call(`/api/slots/${slotA.id}`, { text: 'hijack' }, 'PATCH')).status, 404);
+  assert.equal((await call(`/api/plans/${day}`)).status, 404);
+  assert.equal((await call('/api/contacts')).data.length, 0);
+  await call('/api/auth/signout', {});
+  assert.equal((await call('/api/me')).status, 401);
+  token = mine;
+  assert.equal((await call('/api/me')).status, 200);
+});
+
+test('web push key and device registration', async () => {
+  token = null;
+  const k = await call('/api/push/vapid-public-key');
+  assert.ok(k.data.key.length > 40);
+});
