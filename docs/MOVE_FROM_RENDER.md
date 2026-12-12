@@ -43,7 +43,7 @@ In `.env`:
   `openssl rand -hex 24`.
 - `DEMO_LINKS=false` (real people's accounts are coming over).
 - Email, from your own mail account (no Resend): `SMTP_HOST`, `SMTP_PORT` (usually 587), `SMTP_USER`,
-  `SMTP_PASSWORD` and `SMTP_FROM` (for example `PlanAhead <planahead@revalerp.com>`). The same account
+  `SMTP_PASSWORD` and `SMTP_FROM` (a bare address such as `planahead@revalerp.com`; the app adds the name). The same account
   SamalaCare uses works. Leave the `RESEND_*` lines empty.
 - `CONTACT_EMAIL`: your email.
 - At the bottom, remove the `#` in front of these three lines, so PlanAhead stays off nginx's ports and
