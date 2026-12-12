@@ -137,3 +137,71 @@ test('web push key and device registration', async () => {
   const k = await call('/api/push/vapid-public-key');
   assert.ok(k.data.key.length > 40);
 });
+
+test('log in with a mobile number: code shown on screen, then a PIN', async () => {
+  token = null;
+  // A random 10-digit Indian mobile number, typed the way people type it.
+  const n = String(7000000000 + Math.floor(Math.random() * 999999999));
+  const typed = `${n.slice(0, 5)} ${n.slice(5)}`;
+  const full = `+91${n}`;
+
+  assert.equal((await call('/api/auth/lookup', { kind: 'mobile', value: '123' })).status, 400);
+  assert.equal((await call('/api/auth/lookup', { kind: 'email', value: 'a@b.com' })).status, 400, 'email comes later');
+  assert.deepEqual((await call('/api/auth/lookup', { kind: 'mobile', value: typed })).data, { exists: false, has_pin: false });
+
+  // First time: a code, shown on screen, makes the account.
+  const c1 = await call('/api/auth/code', { kind: 'mobile', value: typed });
+  assert.equal(c1.status, 200);
+  assert.match(c1.data.code, /^\d{6}$/);
+  assert.equal(c1.data.sent_to, `${full.slice(0, 5)}•••••${full.slice(-3)}`);
+  const wrongCode = c1.data.code === '000000' ? '111111' : '000000';
+  assert.equal((await call('/api/auth/code/verify', { kind: 'mobile', value: typed, code: wrongCode })).status, 400);
+  const v1 = await call('/api/auth/code/verify', { kind: 'mobile', value: `+91 ${n}`, code: c1.data.code, name: 'Asha', device_label: 'test' });
+  assert.equal(v1.status, 200);
+  assert.equal(v1.data.is_new, true);
+  assert.equal(v1.data.has_pin, false);
+  assert.equal(v1.data.me.name, 'Asha');
+  assert.equal(v1.data.me.phone, full);
+  // A code works once.
+  assert.equal((await call('/api/auth/code/verify', { kind: 'mobile', value: typed, code: c1.data.code })).status, 400);
+
+  // Make a PIN.
+  token = v1.data.session_token;
+  assert.equal((await call('/api/me/pin', { pin: '12' })).status, 400);
+  assert.equal((await call('/api/me/pin', { pin: '2468' })).status, 200);
+  token = null;
+  assert.equal((await call('/api/me/pin', { pin: '2468' })).status, 401);
+  assert.deepEqual((await call('/api/auth/lookup', { kind: 'mobile', value: full })).data, { exists: true, has_pin: true });
+
+  // Every time after: number and PIN.
+  const bad = await call('/api/auth/pin', { kind: 'mobile', value: typed, pin: '1111' });
+  assert.equal(bad.status, 401);
+  assert.match(bad.data.error, /4 tries left/);
+  const p = await call('/api/auth/pin', { kind: 'mobile', value: typed, pin: '2468', device_label: 'test' });
+  assert.equal(p.status, 200);
+  assert.equal(p.data.me.id, v1.data.me.id);
+  token = p.data.session_token;
+  assert.equal((await call('/api/me')).data.phone, full);
+  token = null;
+
+  // Forgot PIN: a new code signs in to the same account, not a new one.
+  const c2 = await call('/api/auth/code', { kind: 'mobile', value: typed });
+  const v2 = await call('/api/auth/code/verify', { kind: 'mobile', value: typed, code: c2.data.code });
+  assert.equal(v2.data.is_new, false);
+  assert.equal(v2.data.has_pin, true);
+  assert.equal(v2.data.me.id, v1.data.me.id);
+
+  // Five wrong PINs lock it, even the right one, for 15 minutes.
+  for (let i = 0; i < 5; i++) await call('/api/auth/pin', { kind: 'mobile', value: typed, pin: '9999' });
+  const locked = await call('/api/auth/pin', { kind: 'mobile', value: typed, pin: '2468' });
+  assert.equal(locked.status, 401);
+  assert.match(locked.data.error, /Too many wrong tries/);
+  // Setting a new PIN (after a code) unlocks it.
+  token = v2.data.session_token;
+  await call('/api/me/pin', { pin: '13579' });
+  token = null;
+  assert.equal((await call('/api/auth/pin', { kind: 'mobile', value: typed, pin: '13579' })).status, 200);
+
+  // No account yet for a number: PIN log-in says so.
+  assert.equal((await call('/api/auth/pin', { kind: 'mobile', value: '+919000000001', pin: '1234' })).status, 400);
+});

@@ -11,6 +11,11 @@ public class AppOptions
     /// Only for trying the app before email is connected.
     /// </summary>
     public bool DemoLinks { get; set; }
+    /// <summary>
+    /// Show mobile sign-in codes on screen. There is no SMS yet, so this is how a new person (or someone
+    /// who forgot their PIN) gets their code. Turn off once SMS sending is connected.
+    /// </summary>
+    public bool ShowCodes { get; set; } = true;
     /// <summary>Default time zone for new accounts and for reminders.</summary>
     public string TimeZone { get; set; } = "Asia/Kolkata";
     /// <summary>Where the Web Push (VAPID) key is kept. Must be on a persistent disk.</summary>
