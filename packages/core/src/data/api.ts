@@ -21,6 +21,7 @@ export interface Me {
   quiet_end: string;
   notify_email: boolean;
   notify_push: boolean;
+  notify_sound: string;
   card_company: string | null;
   card_title: string | null;
   card_email: string | null;
@@ -207,6 +208,7 @@ export class Api {
   }
 
   // Notifications: a phone push token (Expo) or a browser Web Push subscription.
+  testPush() { return this.call<{ sent: number }>('/api/me/test-push', {}); }
   registerDevice(p: { kind: 'expo' | 'webpush'; token: string; keys?: { p256dh: string; auth: string } }) {
     return this.call('/api/me/devices', p);
   }

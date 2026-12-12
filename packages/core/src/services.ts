@@ -51,6 +51,25 @@ export interface PlatformServices {
     register(vapidPublicKey: string | null): Promise<{ kind: 'expo' | 'webpush'; token: string; keys?: { p256dh: string; auth: string } } | null>;
   };
 
+  /** "Are you sure?" before deleting. Without it, the app goes ahead. */
+  confirm?(message: string): Promise<boolean>;
+
+  /** Saves a file the person can open: a contact card (.vcf) opens the phone's own Add Contact screen. */
+  saveFile?(filename: string, content: string, mimeType: string): Promise<void>;
+
+  /** Takes a photo of a business card (or picks one). Returns a small JPEG data URL to keep, and a larger one to read text from. */
+  pickCardPhoto?(): Promise<{ keep: string; read: string } | null>;
+
+  /** Reads the text on a photo (business cards). Best effort; may need internet the first time. */
+  readText?(imageDataUrl: string): Promise<string>;
+
+  /** Installing the browser app on the home screen (browser only). */
+  install?: {
+    state(): 'installed' | 'available' | 'ios' | 'manual';
+    prompt(): Promise<void>;
+    onChange(handler: () => void): () => void;
+  };
+
   /** Fires when the app comes back to the front, so screens can refresh. Returns an unsubscribe function. */
   onForeground?(handler: () => void): () => void;
 }

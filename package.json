@@ -1,7 +1,7 @@
 {
   "name": "planahead",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "PlanAhead: your day, planned the evening before. Phone app, browser app and server.",
   "workspaces": [
     "packages/*",

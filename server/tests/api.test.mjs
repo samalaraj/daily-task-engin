@@ -117,6 +117,32 @@ test('contacts, follow-ups and search', async () => {
   assert.equal((await call('/api/contacts?q=acme')).data.length, 1);
 });
 
+test('a contact stays with its follow-up through no answer, a new date and closing the day', async () => {
+  const d = '2030-02-04';
+  const c = (await call('/api/contacts', { name: 'Ravi Teja', phone: '+91 98765 43210' })).data;
+  const f = (await call('/api/inbox', { text: 'Follow up with Ravi', type: 'followup', scheduled_for: d, contact_id: c.id })).data;
+  const na = await call(`/api/slots/${f.placed_slot.id}/outcome`, { outcome: 'no_answer' });
+  assert.equal(na.data.rescheduled_same_day, true);
+  const retry = (await call(`/api/plans/${d}`)).data.slots.find((s) => s.start_time === na.data.at);
+  assert.equal(retry.inbox_item_id, f.item.id, 'the retry keeps the link to the contact');
+  assert.equal((await call(`/api/contacts/${c.id}/followups`)).data.slots.length, 2);
+  // Changed to a follow-up on another day: the retry goes, the new item keeps the contact.
+  const fu = await call(`/api/slots/${f.placed_slot.id}/outcome`, { outcome: 'needs_followup', follow_up_date: '2030-02-06' });
+  assert.equal(fu.status, 200);
+  assert.equal((await call(`/api/plans/${d}`)).data.slots.length, 1);
+  const linked = (await call(`/api/contacts/${c.id}/followups`)).data;
+  assert.ok(linked.slots.some((s) => s.plan_date === '2030-02-06'));
+  // Not done on the 6th, day closed: what rolls back is still about Ravi.
+  assert.equal((await call('/api/plans/2030-02-06/close', {})).status, 200);
+  const back = (await call('/api/inbox')).data.find((i) => i.source === 'rollover' && i.text === 'Follow up with Ravi');
+  assert.equal(back.contact_id, c.id);
+  // Link and unlink later.
+  const later = (await call('/api/inbox', { text: 'Send Ravi the price list' })).data.item;
+  assert.equal((await call(`/api/inbox/${later.id}`, { contact_id: c.id }, 'PATCH')).data.item.contact_id, c.id);
+  assert.equal((await call(`/api/inbox/${later.id}`, { contact_id: null }, 'PATCH')).data.item.contact_id, null);
+  assert.equal((await call(`/api/inbox/${later.id}`, { contact_id: 'nobody' }, 'PATCH')).status, 400);
+});
+
 test('people only see their own rows', async () => {
   const mine = token;
   const other = `o${Date.now()}@example.com`;

@@ -98,3 +98,17 @@ Apple secrets are added to this repository.
 - **Logs:** `docker compose logs -f api`
 - The Web Push key is kept in the `apikeys` volume. Keep it: if it changes, browsers must turn
   reminders on again.
+
+## Part 10. Try it with demo data (optional)
+
+To see every screen filled in, add 5 demo people. Each gets 5 contacts, 5 tasks, 5 meetings and
+5 follow-ups (linked to contacts), a few outcomes, and yesterday closed. It goes through the API, the
+same way the app does, and needs no Node on the server (Docker runs it). Running it again is safe.
+
+```bash
+cd /opt/planahead
+docker run --rm --network host -v "$PWD/deploy/seed:/seed:ro" node:22-alpine node /seed/seed-demo.mjs http://127.0.0.1:8090
+```
+
+Log in with mobile number **90011 00001** (up to 90011 00005) and PIN **1234**. Use `http://127.0.0.1:80`
+instead of `:8090` if PlanAhead is not behind nginx. It needs `SHOW_SIGNIN_CODES=true` (the default).

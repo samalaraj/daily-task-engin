@@ -48,6 +48,7 @@ How it fits together:
 
 - [Deployment guide](docs/DEPLOYMENT_GUIDE.md): the server, the Android app and the iPhone app.
 - [Changes](CHANGELOG.md)
+- Demo data (5 people with tasks, meetings, follow-ups and contacts): `deploy/seed/seed-demo.mjs`, see Part 10 of the deployment guide.
 
 ## For developers
 
@@ -85,7 +86,7 @@ API_URL=http://localhost:5080 npm run test:sync
 | `POST /api/auth/login`, `POST /api/auth/signout` | one session per device |
 | `GET/PATCH /api/me` | work hours, lunch, "plan tomorrow at", reminders, quiet hours, business card |
 | `POST /api/me/devices` | register a phone (Expo) or browser (Web Push) for reminders |
-| `GET/POST /api/inbox`, `PATCH/DELETE /api/inbox/{id}` | the backlog; an item with a date goes straight into that day |
+| `GET/POST /api/inbox`, `PATCH/DELETE /api/inbox/{id}` | the backlog; an item with a date goes straight into that day; `contact_id` links it to a contact |
 | `GET /api/plans/{date}`, `POST /api/plans/{date}/sweep` | a day's plan; place the backlog into it |
 | `POST /api/plans/{date}/slots`, `POST /api/plans/{date}/close` | add a block; close the day (unfinished work rolls over) |
 | `PATCH/DELETE /api/slots/{id}`, `POST /api/slots/{id}/outcome` | edit a block; done / not done / no answer / follow up / meeting set |

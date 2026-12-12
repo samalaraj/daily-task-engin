@@ -138,3 +138,32 @@ test('contacts, follow-ups linked to them, and search', async () => {
   await l.deleteContact(c.id);
   assert.equal((await l.inbox(true))[0].contact_id, null);
 });
+
+test('the contact stays with a follow-up through no answer, a new follow-up date, and closing the day', async () => {
+  const db = makeDb();
+  const l = new LocalData(db, () => me);
+  const ravi = await l.addContact({ name: 'Ravi', phone: '+91 98765 43210' });
+  const { placed_slot } = await l.addItem({ text: 'Follow up with Ravi', type: 'followup', scheduled_for: day, contact_id: ravi.id });
+
+  // No answer: the retry later today still points at the same item, so it still shows Ravi.
+  const r = await l.outcome(placed_slot!.id, { outcome: 'no_answer' });
+  const retry = (await l.plan(day)).slots.find((s) => s.start_time === r.at)!;
+  assert.equal(retry.inbox_item_id, placed_slot!.inbox_item_id);
+
+  // Changed to "follow up on the 9th": the new item is linked to Ravi too, and the retry is gone.
+  await l.outcome(placed_slot!.id, { outcome: 'needs_followup', follow_up_date: '2030-01-09' });
+  assert.equal((await l.plan(day)).slots.length, 1);
+  const linked = await l.contactFollowups(ravi.id);
+  assert.ok(linked.slots.some((s) => s.plan_date === '2030-01-09'));
+
+  // Left undone on the 9th and the day closed: what rolls back is still about Ravi.
+  await l.closeDay('2030-01-09');
+  const back = (await l.inbox()).find((i) => i.source === 'rollover')!;
+  assert.equal(back.contact_id, ravi.id);
+
+  // A backlog item can be linked to a contact later, or unlinked.
+  const later = await l.addItem({ text: 'Send price list' });
+  assert.equal((await l.updateItem(later.item.id, { contact_id: ravi.id })).item.contact_id, ravi.id);
+  assert.equal((await l.updateItem(later.item.id, { contact_id: null })).item.contact_id, null);
+  await assert.rejects(l.updateItem(later.item.id, { contact_id: 'nobody' }), { status: 400 });
+});

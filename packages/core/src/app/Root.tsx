@@ -53,9 +53,14 @@ function Shell() {
       </View>
       <Screen>{body}</Screen>
       {toast ? (
-        <View pointerEvents="none" style={{ position: 'absolute', bottom: 86, left: 16, right: 16, alignItems: 'center' }}>
-          <View style={{ backgroundColor: colors.text, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16 }}>
-            <T small bold style={{ color: '#fff' }} testID="toast">{toast}</T>
+        <View pointerEvents="box-none" style={{ position: 'absolute', bottom: 86, left: 16, right: 16, alignItems: 'center' }}>
+          <View style={{ backgroundColor: colors.text, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 14, maxWidth: 528 }}>
+            <T small bold style={{ color: '#fff', flexShrink: 1 }} testID="toast">{toast.text}</T>
+            {toast.action ? (
+              <Pressable onPress={toast.action.onPress} accessibilityRole="button" testID="toast-action">
+                <T small bold style={{ color: '#9DB0FF' }}>{toast.action.label}</T>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}

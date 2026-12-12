@@ -98,16 +98,23 @@ public static class PlanService
         {
             var item = await c.QuerySingleOrDefaultAsync<InboxItem>("SELECT * FROM inbox_item WHERE id=@id", new { id = slot.OutcomeArtifactId }, tx);
             if (item is null) return null;
-            var placed = await c.QuerySingleOrDefaultAsync<Slot>("SELECT * FROM plan_slot WHERE inbox_item_id=@id", new { id = item.Id }, tx);
-            if (placed is not null && placed.Status != "scheduled")
-                return $"Can't change this outcome: the follow-up it made (\"{item.Text}\") was already marked {placed.Status.Replace('_', ' ')}. Change or delete that one first.";
-            if (placed is not null) await c.ExecuteAsync("DELETE FROM plan_slot WHERE id=@id", new { id = placed.Id }, tx);
+            // Its placed slot, plus any same-day retry of it (a retry keeps the link, so it keeps the contact).
+            var placed = (await c.QueryAsync<Slot>("SELECT * FROM plan_slot WHERE inbox_item_id=@id", new { id = item.Id }, tx)).ToList();
+            var moved = placed.FirstOrDefault(p => p.Status != "scheduled");
+            if (moved is not null)
+                return $"Can't change this outcome: the follow-up it made (\"{item.Text}\") was already marked {moved.Status.Replace('_', ' ')}. Change or delete that one first.";
+            await c.ExecuteAsync("DELETE FROM plan_slot WHERE inbox_item_id=@id", new { id = item.Id }, tx);
             await c.ExecuteAsync("DELETE FROM inbox_item WHERE id=@id", new { id = item.Id }, tx);
         }
         return null;
     }
 
     public record OutcomeResult(Slot Slot, bool? RescheduledSameDay = null, string? At = null, bool? MovedToBacklog = null, string? Error = null);
+
+    /// <summary>The contact a slot is about (through the backlog item it came from), so next steps keep it.</summary>
+    private static Task<string?> ContactOfItemAsync(IDbConnection c, string? itemId, IDbTransaction tx) =>
+        itemId is null ? Task.FromResult<string?>(null)
+            : c.ExecuteScalarAsync<string?>("SELECT contact_id FROM inbox_item WHERE id=@id", new { id = itemId }, tx);
 
     public static async Task<OutcomeResult> SetOutcomeAsync(IDbConnection c, UserRow user, Slot slot, string outcome, string? comment, string? followUpDate, string? followUpTime)
     {
@@ -119,6 +126,7 @@ public static class PlanService
         }
         var date = await c.ExecuteScalarAsync<string>("SELECT plan_date FROM plan WHERE id=@id", new { id = slot.PlanId }, tx) ?? throw new InvalidOperationException("plan missing");
         var minutes = Engine.SlotMinutes(slot.StartTime, slot.EndTime);
+        var contactId = await ContactOfItemAsync(c, slot.InboxItemId, tx);
         string? artifactType = null, artifactId = null;
         OutcomeResult result;
 
@@ -129,7 +137,7 @@ public static class PlanService
                 {
                     // A daily item comes back tomorrow at the same time.
                     var next = Engine.AddDays(date, 1);
-                    var recId = await NewItemAsync(c, user, tx, slot.Text, slot.Type, minutes, slot.Priority, "manual", scheduledFor: next, preferredTime: slot.StartTime, recurring: true);
+                    var recId = await NewItemAsync(c, user, tx, slot.Text, slot.Type, minutes, slot.Priority, "manual", scheduledFor: next, preferredTime: slot.StartTime, recurring: true, contactId: contactId);
                     await PlaceItemIntoDayAsync(c, user, next, await ItemAsync(c, recId, tx), tx);
                 }
                 result = new OutcomeResult(slot);
@@ -146,16 +154,16 @@ public static class PlanService
                 {
                     artifactType = "plan_slot"; artifactId = Ids.New();
                     await c.ExecuteAsync(
-                        @"INSERT INTO plan_slot(id, plan_id, user_id, start_time, end_time, text, type, status, origin, priority, rollover_count, recurring)
-                          VALUES (@id, @planId, @uid, @start, @end, @text, @type, 'scheduled', 'inbox', @priority, @rc, @recurring)",
-                        new { id = artifactId, planId = slot.PlanId, uid = user.Id, start = retry.StartTime, end = retry.EndTime, text = slot.Text, type = slot.Type,
+                        @"INSERT INTO plan_slot(id, plan_id, user_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count, recurring)
+                          VALUES (@id, @planId, @uid, @itemId, @start, @end, @text, @type, 'scheduled', 'inbox', @priority, @rc, @recurring)",
+                        new { id = artifactId, planId = slot.PlanId, uid = user.Id, itemId = slot.InboxItemId, start = retry.StartTime, end = retry.EndTime, text = slot.Text, type = slot.Type,
                               priority = slot.Priority, rc = slot.RolloverCount + 1, recurring = slot.Recurring }, tx);
                     result = new OutcomeResult(slot, RescheduledSameDay: true, At: retry.StartTime);
                 }
                 else
                 {
                     artifactType = "inbox_item";
-                    artifactId = await NewItemAsync(c, user, tx, slot.Text, slot.Type, minutes, 1, "rollover", comment, rolloverCount: slot.RolloverCount + 1, recurring: slot.Recurring);
+                    artifactId = await NewItemAsync(c, user, tx, slot.Text, slot.Type, minutes, 1, "rollover", comment, rolloverCount: slot.RolloverCount + 1, recurring: slot.Recurring, contactId: contactId);
                     result = new OutcomeResult(slot, RescheduledSameDay: false, MovedToBacklog: true);
                 }
                 break;
@@ -166,7 +174,7 @@ public static class PlanService
                 if (followUpTime is not null && !Engine.IsTime(followUpTime)) return new OutcomeResult(slot, Error: "Time should look like 15:00.");
                 artifactType = "inbox_item";
                 artifactId = await NewItemAsync(c, user, tx, slot.Text, outcome == "meeting_set" ? "meeting" : "followup", minutes, slot.Priority, "manual", comment,
-                    followUpDate, followUpTime, slot.RolloverCount + 1, slot.Recurring);
+                    followUpDate, followUpTime, slot.RolloverCount + 1, slot.Recurring, contactId);
                 await PlaceItemIntoDayAsync(c, user, followUpDate!, await ItemAsync(c, artifactId, tx), tx);
                 result = new OutcomeResult(slot);
                 break;
@@ -192,7 +200,8 @@ public static class PlanService
               VALUES (@id, @org, @uid, @date, @planned, @done, @notDone)",
             new { id = PlanId(user.Id, date), org = user.OrgId, uid = user.Id, date, planned = r.PlannedCount, done = r.DoneCount, notDone = r.NotDoneCount }, tx);
         foreach (var it in r.RolloverItems)
-            await NewItemAsync(c, user, tx, it.Text, it.Type, it.DurationMin, 1, "rollover", it.Comment, rolloverCount: it.RolloverCount);
+            await NewItemAsync(c, user, tx, it.Text, it.Type, it.DurationMin, 1, "rollover", it.Comment, rolloverCount: it.RolloverCount,
+                contactId: await ContactOfItemAsync(c, it.InboxItemId, tx));
         // Rolled-over slots are now back in the backlog; mark them so closing twice doesn't duplicate them.
         await c.ExecuteAsync("UPDATE plan_slot SET status='not_done' WHERE plan_id=@planId AND origin <> 'calendar' AND status='scheduled'", new { planId }, tx);
         tx.Commit();

@@ -14,6 +14,120 @@ function b64ToBytes(b64url: string) {
 
 const dbs = new Map<string, PowerSyncDatabase>();
 
+// ---------- Extras brought back from the original web app ----------
+
+/** Shrinks a photo to fit in maxDim pixels and returns it as a JPEG data URL. */
+async function shrink(file: File, maxDim: number, quality: number) {
+  const bitmap = await createImageBitmap(file);
+  let { width, height } = bitmap;
+  if (width > height && width > maxDim) { height = Math.round((height * maxDim) / width); width = maxDim; }
+  else if (height > maxDim) { width = Math.round((width * maxDim) / height); height = maxDim; }
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+/** Opens the camera (on phones) or a file picker, for a business card photo. */
+function pickCardPhoto(): Promise<{ keep: string; read: string } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.style.display = 'none';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return resolve(null);
+      try {
+        // A small copy is kept with the contact; a larger one is used only to read the text.
+        resolve({ keep: await shrink(file, 480, 0.6), read: await shrink(file, 1400, 0.85) });
+      } catch { resolve(null); }
+    };
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+let tesseract: Promise<any> | null = null;
+/** Reads the text on a photo with Tesseract.js, loaded only when first needed. */
+async function readText(image: string): Promise<string> {
+  tesseract ??= new Promise((resolve, reject) => {
+    if ((window as any).Tesseract) return resolve((window as any).Tesseract);
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => resolve((window as any).Tesseract);
+    s.onerror = () => { tesseract = null; reject(new Error('Could not load the card reader. Check the internet.')); };
+    document.head.appendChild(s);
+  });
+  const T = await tesseract;
+  const { data } = await T.recognize(image, 'eng');
+  return data.text ?? '';
+}
+
+/** Speech to text with the browser's own recognition (Chrome, Edge, Safari). */
+function browserSpeech(): PlatformServices['speech'] {
+  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  return {
+    async available() { return !!SR; },
+    async start(h) {
+      const r = new SR();
+      r.continuous = false;
+      r.interimResults = true;
+      r.lang = navigator.language || 'en-IN';
+      r.onresult = (e: any) => {
+        let text = '';
+        let final = false;
+        for (let i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; final = e.results[i].isFinal; }
+        if (final) h.onFinal(text); else h.onPartial?.(text);
+      };
+      r.onerror = (e: any) => h.onError?.(String(e.error ?? 'error'));
+      r.onend = () => h.onEnd?.();
+      r.start();
+      return () => { try { r.stop(); } catch { /* already stopped */ } };
+    },
+    say(text) { window.speechSynthesis?.speak(new SpeechSynthesisUtterance(text)); },
+    stopSaying() { window.speechSynthesis?.cancel(); },
+  };
+}
+
+/** "Install app": Android/desktop Chrome give a real prompt; iPhone needs Share → Add to Home Screen. */
+function installer(): NonNullable<PlatformServices['install']> {
+  let deferred: any = null;
+  const listeners = new Set<() => void>();
+  const fire = () => listeners.forEach((f) => f());
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; fire(); });
+  window.addEventListener('appinstalled', () => { deferred = null; fire(); });
+  return {
+    state() {
+      if (window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true) return 'installed';
+      if (deferred) return 'available';
+      return /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : 'manual';
+    },
+    async prompt() {
+      if (!deferred) return;
+      deferred.prompt();
+      await deferred.userChoice;
+      deferred = null;
+      fire();
+    },
+    onChange(f) { listeners.add(f); return () => { listeners.delete(f); }; },
+  };
+}
+
+function saveFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return Promise.resolve();
+}
+
 function makeServices(): PlatformServices {
   // The browser app is served by the same server as the API (Caddy passes /api on),
   // so it talks to its own address unless NEXT_PUBLIC_SERVER_URL says otherwise (local development).
@@ -70,6 +184,12 @@ function makeServices(): PlatformServices {
         return { kind: 'webpush', token: j.endpoint!, keys: { p256dh: j.keys!.p256dh, auth: j.keys!.auth } };
       },
     },
+    confirm: async (message) => window.confirm(message),
+    saveFile,
+    pickCardPhoto,
+    readText,
+    speech: browserSpeech(),
+    install: installer(),
     onForeground(handler) {
       const f = () => { if (document.visibilityState === 'visible') handler(); };
       document.addEventListener('visibilitychange', f);

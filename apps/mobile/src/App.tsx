@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { AppState, Linking, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -80,6 +80,12 @@ function makeServices(): PlatformServices {
         const { data } = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
         return { kind: 'expo', token: data };
       },
+    },
+    confirm(message) {
+      return new Promise((resolve) => Alert.alert('PlanAhead', message, [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Yes', style: 'destructive', onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) }));
     },
     onForeground(handler) {
       const sub = AppState.addEventListener('change', (s) => { if (s === 'active') handler(); });

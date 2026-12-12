@@ -148,6 +148,11 @@ export class LocalData {
       for (const k of ['duration_min', 'priority'] as const)
         if (typeof p[k] === 'number') { sets.push(`${k} = ?`); args.push(p[k]); }
       if ('recurring' in p) { sets.push('recurring = ?'); args.push(p.recurring ? 1 : 0); }
+      if ('contact_id' in p) {
+        const cid = blank(p.contact_id);
+        if (cid && !(await tx.getOptional('SELECT id FROM contact WHERE id = ? AND user_id = ?', [cid, this.uid]))) bad("That contact wasn't found.");
+        sets.push('contact_id = ?'); args.push(cid);
+      }
       if (sets.length) await tx.execute(`UPDATE inbox_item SET ${sets.join(', ')} WHERE id = ?`, [...args, id]);
       let item = await this.item(tx, id);
       let placed: Slot | null = null;
@@ -220,8 +225,8 @@ export class LocalData {
         `INSERT INTO day_history (id, org_id, user_id, plan_date, planned_count, done_count, not_done_count, closed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [planId(this.uid, date), this.me().org_id, this.uid, date, r.plannedCount, r.doneCount, r.notDoneCount, now()]);
-      for (const it of r.rolloverItems)
-        await this.newItem(tx, { ...it, priority: 1, source: 'rollover', rollover_count: it.rollover_count });
+      for (const { inbox_item_id, ...it } of r.rolloverItems)
+        await this.newItem(tx, { ...it, priority: 1, source: 'rollover', rollover_count: it.rollover_count, contact_id: await this.contactOfItem(tx, inbox_item_id) });
       // Rolled-over slots are back in the backlog now; mark them so closing again can't duplicate them.
       await tx.execute("UPDATE plan_slot SET status = 'not_done' WHERE plan_id = ? AND origin <> 'calendar' AND status = 'scheduled'", [p.id]);
       return {
@@ -271,6 +276,7 @@ export class LocalData {
       const date = (await tx.getOptional<Row>('SELECT plan_date FROM plan WHERE id = ?', [slot.plan_id]))?.plan_date as string | undefined;
       if (!date) notFound('No plan for that date.');
       const minutes = slotMinutes(slot);
+      const contactId = await this.contactOfItem(tx, slot.inbox_item_id);
       let artifactType: string | null = null;
       let artifactId: string | null = null;
       let extra: { rescheduled_same_day?: boolean; at?: string; moved_to_backlog?: boolean } = {};
@@ -281,7 +287,7 @@ export class LocalData {
           const next = addDays(date, 1);
           const recId = await this.newItem(tx, {
             text: slot.text, type: slot.type, duration_min: minutes, priority: slot.priority, source: 'manual',
-            scheduled_for: next, preferred_time: slot.start_time, recurring: true,
+            scheduled_for: next, preferred_time: slot.start_time, recurring: true, contact_id: contactId,
           });
           await this.placeItemIntoDay(tx, next, await this.item(tx, recId));
         }
@@ -293,16 +299,16 @@ export class LocalData {
           artifactType = 'plan_slot';
           artifactId = newId();
           await tx.execute(
-            `INSERT INTO plan_slot (id, plan_id, user_id, start_time, end_time, text, type, status, origin, priority, rollover_count, recurring)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?, ?)`,
-            [artifactId, slot.plan_id, this.uid, retry.start_time, retry.end_time, slot.text, slot.type, slot.priority,
+            `INSERT INTO plan_slot (id, plan_id, user_id, inbox_item_id, start_time, end_time, text, type, status, origin, priority, rollover_count, recurring)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', 'inbox', ?, ?, ?)`,
+            [artifactId, slot.plan_id, this.uid, slot.inbox_item_id ?? null, retry.start_time, retry.end_time, slot.text, slot.type, slot.priority,
               (slot.rollover_count || 0) + 1, slot.recurring ? 1 : 0]);
           extra = { rescheduled_same_day: true, at: retry.start_time };
         } else {
           artifactType = 'inbox_item';
           artifactId = await this.newItem(tx, {
             text: slot.text, type: slot.type, duration_min: minutes, priority: 1, source: 'rollover', comment,
-            rollover_count: (slot.rollover_count || 0) + 1, recurring: slot.recurring,
+            rollover_count: (slot.rollover_count || 0) + 1, recurring: slot.recurring, contact_id: contactId,
           });
           extra = { rescheduled_same_day: false, moved_to_backlog: true };
         }
@@ -314,7 +320,7 @@ export class LocalData {
         artifactId = await this.newItem(tx, {
           text: slot.text, type: r.outcome === 'meeting_set' ? 'meeting' : 'followup', duration_min: minutes, priority: slot.priority,
           source: 'manual', comment, scheduled_for: followUpDate, preferred_time: followUpTime,
-          rollover_count: (slot.rollover_count || 0) + 1, recurring: slot.recurring,
+          rollover_count: (slot.rollover_count || 0) + 1, recurring: slot.recurring, contact_id: contactId,
         });
         await this.placeItemIntoDay(tx, followUpDate, await this.item(tx, artifactId));
       }
@@ -408,6 +414,12 @@ export class LocalData {
 
   // ---------- Helpers ----------
 
+  /** The contact a slot is about (through the backlog item it came from), so next steps keep it. */
+  private async contactOfItem(tx: SqlRunner, itemId: string | null | undefined): Promise<string | null> {
+    if (!itemId) return null;
+    return ((await tx.getOptional<Row>('SELECT contact_id FROM inbox_item WHERE id = ?', [itemId]))?.contact_id as string | null) ?? null;
+  }
+
   private async item(tx: SqlRunner, id: string) {
     return itemRow((await tx.getOptional<Row>('SELECT * FROM inbox_item WHERE id = ?', [id]))!);
   }
@@ -469,10 +481,12 @@ export class LocalData {
     } else if (slot.outcome_artifact_type === 'inbox_item') {
       const item = await tx.getOptional<Row>('SELECT * FROM inbox_item WHERE id = ?', [slot.outcome_artifact_id]);
       if (!item) return;
-      const placed = await tx.getOptional<Row>('SELECT * FROM plan_slot WHERE inbox_item_id = ?', [item.id]);
-      if (placed && placed.status !== 'scheduled')
-        conflict(`Can't change this outcome: the follow-up it made ("${item.text}") was already marked ${String(placed.status).replace('_', ' ')}. Change or delete that one first.`);
-      if (placed) await tx.execute('DELETE FROM plan_slot WHERE id = ?', [placed.id]);
+      // Its placed slot, plus any same-day retry of it (a retry keeps the link, so it keeps the contact).
+      const placed = await tx.getAll<Row>('SELECT * FROM plan_slot WHERE inbox_item_id = ?', [item.id]);
+      const moved = placed.find((p) => p.status !== 'scheduled');
+      if (moved)
+        conflict(`Can't change this outcome: the follow-up it made ("${item.text}") was already marked ${String(moved.status).replace('_', ' ')}. Change or delete that one first.`);
+      await tx.execute('DELETE FROM plan_slot WHERE inbox_item_id = ?', [item.id]);
       await tx.execute('DELETE FROM inbox_item WHERE id = ?', [item.id]);
     }
   }
