@@ -1,0 +1,85 @@
+# PlanAhead deployment guide
+
+PlanAhead runs on the same kind of server as SamalaCare: Docker Compose with PostgreSQL, the .NET
+middle layer and Caddy (which gets the https certificate by itself). If you already run SamalaCare,
+the steps are the same; PlanAhead can share the server (see Part 5b) with its own web address.
+
+## Part 1. Get a server
+
+A small Linux server is enough: 2 CPUs, 4 GB memory, 30 GB disk, Ubuntu 24.04.
+On Azure: a B2s virtual machine, with ports 80 and 443 open.
+
+## Part 2. Point a web address at the server
+
+Add a DNS "A" record such as `plan.yourcompany.in` pointing at the server's public IP address.
+
+## Part 3. Install the software
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER   # then log out and back in
+sudo git clone https://github.com/samalaraj/daily-task-engin /opt/planahead
+sudo chown -R $USER /opt/planahead
+```
+
+## Part 4. Fill in the settings
+
+```bash
+cd /opt/planahead/deploy
+cp .env.example .env
+nano .env
+```
+
+Set `DOMAIN`, `PUBLIC_URL` and `DB_PASSWORD`. Leave `DEMO_LINKS=true` for a first try: the
+verification link then appears on the sign-up screen, so you can try the app before email is set up.
+
+## Part 5. Start everything
+
+```bash
+docker compose up -d --build
+docker compose ps          # all should be "running"
+curl https://plan.yourcompany.in/api/health
+```
+
+Open `https://plan.yourcompany.in`, sign up, and log in.
+
+### Part 5b. If the server already runs nginx (or SamalaCare's Caddy)
+
+Uncomment `SITE_ADDRESS=:80`, `HTTP_PORT=127.0.0.1:8088` and `HTTPS_PORT=127.0.0.1:8443` in `.env`
+(pick ports SamalaCare doesn't use), then send your PlanAhead address to `http://127.0.0.1:8088` from
+nginx, as in SamalaCare's guide.
+
+## Part 6. Connect email, then turn off demo mode
+
+Either your own mail account (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`; for Gmail use an
+"app password"), or a Resend key (`RESEND_API_KEY`, `RESEND_FROM`) as the original PlanAhead used.
+Then set `DEMO_LINKS=false` and run `docker compose up -d`.
+
+## Part 7. Build the Android app
+
+1. In GitHub: **Settings > Secrets and variables > Actions > Variables**, add `SERVER_URL` with your
+   address (for example `https://plan.yourcompany.in`).
+2. **Actions > Android app > Run workflow.** After about 20 minutes the APK is under the run's
+   **Artifacts**. Each run also opens the app on an Android emulator to check it starts.
+3. To publish on Google Play, add your signing key as the four `ANDROID_KEY*` secrets listed at the
+   top of `.github/workflows/android.yml`; each run then also makes a `-playstore.aab` file.
+
+Phone reminders use Expo's push service. For release builds, create a free Expo project
+(`npx eas init` in `apps/mobile`) so the app has a project id, and add your Firebase (Android) and
+Apple push keys to it.
+
+## Part 8. Build the iPhone app
+
+**Actions > iPhone build check** builds the app for the iPhone simulator with no Apple account, so
+iPhone build problems show up early. Uploading to TestFlight needs an Apple Developer account and the
+same signing setup as SamalaCare's `ios.yml` workflow; that workflow can be copied across once the
+Apple secrets are added to this repository.
+
+## Part 9. Day-to-day care
+
+- **Backups:** `deploy/backup.sh` saves the database to `deploy/backups/` and keeps the last 14. Run it
+  every night with cron: `0 2 * * * cd /opt/planahead/deploy && ./backup.sh >> backups/backup.log 2>&1`
+- **Update:** `cd /opt/planahead && git pull && cd deploy && docker compose up -d --build`
+- **Logs:** `docker compose logs -f api`
+- The Web Push key is kept in the `apikeys` volume. Keep it: if it changes, browsers must turn
+  reminders on again.

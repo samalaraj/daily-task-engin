@@ -1,0 +1,142 @@
+name: Android app
+
+# Builds an Android install file (APK), then opens it on an Android emulator to check it starts.
+# Run it from the Actions tab (Run workflow), or it runs by itself on pushes and pull requests.
+# The APK appears under the run's "Artifacts" as PlanAhead-android-v<version>-build<number>,
+# and on a Release when you push a tag like v0.2.0.
+#
+# The version comes from apps/mobile/app.json ("version"); the build number is this run's number.
+#
+# Settings (repository Settings > Secrets and variables > Actions > Variables):
+#   SERVER_URL  the address of your PlanAhead server (default: the one in app.json)
+# Optional secrets to sign with your own key. With them, each run also makes a Play Store file (.aab):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths: ['apps/mobile/**', 'packages/core/**', '.github/workflows/android.yml', '.github/scripts/**']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_SERVER_URL: ${{ vars.SERVER_URL }}
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund
+      - name: Version and build number
+        id: version
+        working-directory: apps/mobile
+        run: |
+          node scripts/set-android-build.js "${GITHUB_RUN_NUMBER}"
+          VERSION=$(node -p "require('./app.json').expo.version")
+          echo "name=PlanAhead-android-v${VERSION}-build${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "EXPO_PUBLIC_BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+      - name: Make the Android project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --no-install --clean
+      - name: Use your own signing key (if set)
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        working-directory: apps/mobile/android
+        run: |
+          echo "$KEYSTORE" | base64 -d > app/release.keystore
+          cat >> gradle.properties <<PROPS
+          PLANAHEAD_STORE_FILE=release.keystore
+          PLANAHEAD_STORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PLANAHEAD_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}
+          PLANAHEAD_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}
+          PROPS
+          node ../scripts/use-release-key.js
+      - name: Build the APK
+        working-directory: apps/mobile/android
+        # x86_64 is included so the emulator check below can run the same file.
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+      - name: Name the file
+        run: |
+          mkdir -p dist
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dist/${{ steps.version.outputs.name }}.apk"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.name }}
+          path: dist/*.apk
+      - name: Build the Play Store file (only with your own signing key)
+        if: env.HAS_KEYSTORE == 'true'
+        working-directory: apps/mobile/android
+        run: |
+          ./gradlew bundleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+          cp app/build/outputs/bundle/release/app-release.aab "../../../dist/${{ steps.version.outputs.name }}-playstore.aab"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEYSTORE == 'true'
+        with:
+          name: ${{ steps.version.outputs.name }}-playstore
+          path: dist/*.aab
+
+  launch-test:
+    # Opens the app on an Android emulator and checks it stays open.
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.apk.outputs.name }}
+          path: dist
+      - name: Allow the emulator to use hardware speed-up
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash .github/scripts/launch-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-test-${{ needs.apk.outputs.name }}
+          path: |
+            dist/launch-screen.png
+            dist/logcat.txt
+
+  release:
+    # Attaches the tested APK to a GitHub Release when a version tag (like v0.2.0) is pushed.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [apk, launch-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.apk.outputs.name }}
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk

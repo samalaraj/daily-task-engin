@@ -1,0 +1,3 @@
+html, body { height: 100%; margin: 0; background: #F4F5F8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+body { display: flex; -webkit-tap-highlight-color: transparent; }
+#app-root { flex: 1; display: flex; min-height: 100vh; }

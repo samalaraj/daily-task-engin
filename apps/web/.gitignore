@@ -1,0 +1,6 @@
+.next/
+out/
+public/icons/
+public/manifest.json
+node_modules/
+tsconfig.tsbuildinfo

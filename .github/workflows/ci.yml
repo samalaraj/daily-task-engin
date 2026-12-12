@@ -1,0 +1,74 @@
+name: Checks
+
+# Runs on every pull request: shared logic tests, type checks, the browser app,
+# the .NET middle layer (built and tested against a real PostgreSQL), and the two server images.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  app:
+    name: Shared code, browser app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Scheduling engine tests
+        run: npm test
+      - name: Type checks
+        run: npm run typecheck
+      - name: Build the browser app
+        run: npm run web:build
+
+  api:
+    name: .NET middle layer
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: planahead
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: planahead
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U planahead" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: dotnet build server/api/PlanAhead.Api.csproj -c Release
+      - name: Start the API
+        env:
+          ConnectionStrings__Main: Host=localhost;Database=planahead;Username=planahead;Password=ci-password
+          App__KeyPath: ${{ runner.temp }}/keys/vapid.json
+          App__DemoLinks: 'true'
+          ASPNETCORE_URLS: http://localhost:5080
+        run: |
+          nohup dotnet server/api/bin/Release/net10.0/PlanAhead.Api.dll > ${{ runner.temp }}/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5080/api/health && break; sleep 2; done
+      - name: API tests
+        run: API_URL=http://localhost:5080 node --test server/tests/api.test.mjs
+      - name: API log
+        if: always()
+        run: cat ${{ runner.temp }}/api.log
+
+  images:
+    name: Server images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API image
+        run: docker build -f server/api/Dockerfile -t planahead-api server
+      - name: Build the web (Caddy) image
+        run: docker build -f deploy/web.Dockerfile -t planahead-web .
