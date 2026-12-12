@@ -89,7 +89,7 @@ export function Settings() {
       {err ? <T small bold style={{ color: colors.bad }}>{err}</T> : null}
       <Button label="Save settings" onPress={() => save()} busy={busy} testID="save-settings" />
       <Button variant="secondary" label="Sign out" onPress={signOut} />
-      <T small mut center>PlanAhead {services.version}</T>
+      <T testID="app-version" small mut center>PlanAhead · version {services.version}</T>
     </>
   );
 }

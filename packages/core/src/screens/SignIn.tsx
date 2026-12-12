@@ -161,6 +161,8 @@ export function SignIn() {
       {services.canChangeServer && step === 'number' ? (
         <Button variant="ghost" small label={`Server: ${serverUrl.replace(/^https?:\/\//, '')} · Change`} onPress={() => go('server')} />
       ) : null}
+      <Gap h={16} />
+      <T testID="app-version" small mut center>PlanAhead · version {services.version}</T>
     </Screen>
   );
 }
