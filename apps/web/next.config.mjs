@@ -17,6 +17,8 @@ const nextConfig = {
   webpack: (config) => {
     config.resolve.alias = { ...(config.resolve.alias || {}), 'react-native$': 'react-native-web' };
     config.resolve.extensions = ['.web.tsx', '.web.ts', '.web.js', ...config.resolve.extensions];
+    // PowerSync's browser database (wa-sqlite) is WebAssembly.
+    config.experiments = { ...config.experiments, asyncWebAssembly: true, topLevelAwait: true };
     return config;
   },
 };

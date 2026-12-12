@@ -46,6 +46,7 @@ export interface SlotLike {
   origin: SlotOrigin;
   comment?: string | null;
   rollover_count?: number;
+  inbox_item_id?: string | null;
 }
 
 export interface PlannedSlot extends SlotLike {
@@ -176,6 +177,8 @@ export function closeOutDay(slots: SlotLike[]) {
       source: 'rollover' as const,
       comment: s.comment ?? null,
       rollover_count: (s.rollover_count || 0) + 1,
+      /** The backlog item it came from, so the contact it is about carries over. */
+      inbox_item_id: s.inbox_item_id ?? null,
     })),
   };
 }

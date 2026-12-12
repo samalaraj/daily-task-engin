@@ -1,0 +1,26 @@
+# PowerSync service settings (self-hosted, runs in deploy/docker-compose.yml).
+# Values starting with !env come from deploy/.env through docker compose. You normally never edit this file.
+
+telemetry:
+  disable_telemetry_sharing: true
+
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_DATA_SOURCE_URI
+      sslmode: !env PS_DATA_SOURCE_SSLMODE
+
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_URI
+  sslmode: !env PS_STORAGE_SSLMODE
+
+port: 8080
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  # The PlanAhead API signs short sync tokens and publishes its public key here.
+  jwks_uri: !env PS_JWKS_URI
+  audience: ["powersync"]

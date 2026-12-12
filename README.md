@@ -17,40 +17,38 @@ and one way to build the phone apps.
 | Browser app | `apps/web` | Next.js, showing the same screens through react-native-web; installable, with browser reminders |
 | Middle layer | `server/api` | .NET (ASP.NET Core): accounts, plans, the evening sweep, outcomes, reminders (phone push, Web Push, email) |
 | Database | `server/db` | PostgreSQL tables (applied automatically on start) |
-| Deployment | `deploy` | Docker Compose with PostgreSQL, the API and Caddy (https), for Azure or your own server |
+| Offline sync | `server/powersync`, `packages/core/src/data` | PowerSync keeps each person's own plans on their phone and in their browser, so the app works with no internet; changes go both ways when the connection is back |
+| Deployment | `deploy` | Docker Compose with PostgreSQL, the API, PowerSync and Caddy (https), for Azure or your own server |
 | Checks and builds | `.github/workflows` | Tests on every pull request, the Android APK (with an emulator launch check), the iPhone build check |
 
-Offline sync (PowerSync) is being added in its own piece of work on top of this layout.
+## Offline use and sync (PowerSync)
 
-## Talk (Voice AI)
+Every signed-in phone and browser keeps its own copy of that person's tasks, plans, contacts and
+history (SQLite: encrypted op-sqlite on phones, wa-sqlite in the browser). Creating tasks, placing
+them into days, marking outcomes (including same-day retries and follow-ups) and closing a day all
+work with no internet, using the same scheduling engine as the server. The header shows
+"Synced", "Syncing" or "Offline · N changes waiting to sync"; tap it to try again now.
 
-The 🎙️ button on every screen opens **Talk**, built the same way as SamalaCare's: tap and talk (or
-type), see "What I heard", fix or remove anything, then save. Answers are read aloud.
+How it fits together:
 
-- "Call the bank tomorrow at 10 and meeting with Ravi on Friday from 3 to 4 pm" adds two items
-  (task and meeting) with their days and times. "It's urgent", "low priority" and "every day" are understood.
-- "I finished the gym" or "mark call the bank as done" marks that item in today's plan done.
-- "What's on tomorrow?" or "What's next?" reads the plan back.
-
-What you say is understood on the device: by the small AI (Google's Gemma 3 1B, downloaded once in
-**Settings > Talk**) where the phone or browser can run it, otherwise by the built-in reader. The AI's
-answer is only used when it agrees with the reader on the days and times you clearly said. Speech to
-text uses the phone's own speech service (`expo-speech-recognition`) or the browser's (Web Speech API).
-
-| Piece | Where |
-|---|---|
-| Built-in reader, AI prompt and checks | `packages/core/src/logic/voice.ts`, `logic/interpret.ts` (tests in `packages/core/test/voice.test.ts`) |
-| Talk screen, Settings card | `packages/core/src/screens/Talk.tsx`, `screens/Settings.tsx` |
-| Phone speech and AI | `apps/mobile/src/phoneVoice.ts`, native module `apps/mobile/modules/planahead-ai` (LiteRT-LM, Android and iPhone) |
-| Browser speech and AI | `apps/web/src/webSpeech.ts`, `apps/web/src/webAi.ts` (MediaPipe on WebGPU) |
-| Model files | `deploy/models/`, served at `/models/` (see the deployment guide, Part 8b) |
-
-`node apps/web/tests/talk.e2e.mjs` runs Talk in a headless browser against the built web app.
+- **PostgreSQL** streams its changes (logical replication, publication `powersync`, made by
+  `server/db/002_sync.sql`) to the **PowerSync service** (`server/powersync`), which sends each
+  person only their own rows (`sync-config.yaml`).
+- The **API** signs a short sync token for a signed-in device (`POST /api/auth/token`, key
+  published at `/.well-known/jwks.json`) and saves changes made on devices
+  (`POST /api/sync/upload`, `server/api/Sync/UploadHandler.cs`), checking each is the person's own.
+  A change that can't be saved is kept in `upload_rejected` rather than lost.
+- On the device, `OfflineApi` answers the screens from the local copy (`data/local.ts`) once the
+  first sync has finished; sign-in, settings and reminders still need the server.
+- A day's plan has the same id everywhere (`<user id>:<date>`), so two devices that start the same
+  day offline end up with one plan, not two. Edits to the same row on two devices: the last one
+  to reach the server wins.
 
 ## Guides
 
 - [Deployment guide](docs/DEPLOYMENT_GUIDE.md): the server, the Android app and the iPhone app.
 - [Changes](CHANGELOG.md)
+- Demo data (5 people with tasks, meetings, follow-ups and contacts): `deploy/seed/seed-demo.mjs`, see Part 10 of the deployment guide.
 
 ## For developers
 
@@ -70,19 +68,31 @@ dotnet run --project server/api     # with ConnectionStrings__Main set
 API_URL=http://localhost:5080 node --test server/tests/api.test.mjs
 ```
 
+Sync tests (devices online and offline, two devices, other people's rows) also need the PowerSync
+service running; the "Offline sync" job in `.github/workflows/ci.yml` shows the exact commands:
+
+```bash
+API_URL=http://localhost:5080 npm run test:sync
+```
+
 ## API (JSON over HTTPS, `Authorization: Bearer <session token>`)
 
 | Route | What it does |
 |---|---|
-| `POST /api/auth/signup`, `GET /api/auth/verify`, `POST /api/auth/resend` | email + password accounts with a verification link |
+| `POST /api/auth/lookup` | is there an account for this mobile number, and does it have a PIN? |
+| `POST /api/auth/code`, `POST /api/auth/code/verify` | a one-time 6-digit code (shown on screen while `App__ShowCodes` is on, until SMS is connected); verifying it signs in, and makes the account the first time |
+| `POST /api/auth/pin`, `POST /api/me/pin` | log in with mobile number + PIN; make or change the PIN (5 wrong tries lock it for 15 minutes) |
+| `POST /api/auth/signup`, `GET /api/auth/verify`, `POST /api/auth/resend` | the earlier email + password accounts (no longer shown in the app; kept for the move from Render) |
 | `POST /api/auth/login`, `POST /api/auth/signout` | one session per device |
 | `GET/PATCH /api/me` | work hours, lunch, "plan tomorrow at", reminders, quiet hours, business card |
 | `POST /api/me/devices` | register a phone (Expo) or browser (Web Push) for reminders |
-| `GET/POST /api/inbox`, `PATCH/DELETE /api/inbox/{id}` | the backlog; an item with a date goes straight into that day |
+| `GET/POST /api/inbox`, `PATCH/DELETE /api/inbox/{id}` | the backlog; an item with a date goes straight into that day; `contact_id` links it to a contact |
 | `GET /api/plans/{date}`, `POST /api/plans/{date}/sweep` | a day's plan; place the backlog into it |
 | `POST /api/plans/{date}/slots`, `POST /api/plans/{date}/close` | add a block; close the day (unfinished work rolls over) |
 | `PATCH/DELETE /api/slots/{id}`, `POST /api/slots/{id}/outcome` | edit a block; done / not done / no answer / follow up / meeting set |
 | `GET/POST /api/contacts`, `PATCH/DELETE /api/contacts/{id}`, `GET /api/contacts/{id}/followups` | people met at events, with linked follow-ups |
+| `POST /api/auth/token`, `GET /.well-known/jwks.json` | a short token for the sync service, and the key it is checked with |
+| `POST /api/sync/upload` | changes made on a device (often while offline), saved after checking they are the person's own |
 | `POST /api/calendar-events` | a fixed block from a calendar |
 | `GET /api/history`, `GET /api/search?q=` | done-rate per day; search everything |
 

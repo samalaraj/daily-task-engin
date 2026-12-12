@@ -30,8 +30,12 @@ cp .env.example .env
 nano .env
 ```
 
-Set `DOMAIN`, `PUBLIC_URL` and `DB_PASSWORD`. Leave `DEMO_LINKS=true` for a first try: the
-verification link then appears on the sign-up screen, so you can try the app before email is set up.
+Set `DOMAIN`, `PUBLIC_URL`, `DB_PASSWORD` and `POWERSYNC_DB_PASSWORD` (a second, different long
+random password, for the sync service's read-only database user).
+
+People log in with their **mobile number**. The first time (or after forgetting their PIN), PlanAhead
+shows a 6-digit code on screen, and then they make their own 4 to 6 digit PIN. After that it is just
+mobile number and PIN. There is no SMS yet, so leave `SHOW_SIGNIN_CODES=true` (the default).
 
 ## Part 5. Start everything
 
@@ -41,19 +45,30 @@ docker compose ps          # all should be "running"
 curl https://plan.yourcompany.in/api/health
 ```
 
-Open `https://plan.yourcompany.in`, sign up, and log in.
+Open `https://plan.yourcompany.in`, sign up, and log in. The line under your name should say
+"Synced" after a few seconds: that is PowerSync keeping a copy on the device for offline use.
+If it stays on "Offline", check `docker compose logs powersync`.
+
+> Already running PlanAhead from before offline sync was added? The database user for PowerSync is
+> only made when the database is first created. Make it once by hand (use your POWERSYNC_DB_PASSWORD):
+>
+> ```bash
+> docker compose exec postgres psql -U planahead -d planahead -c "CREATE ROLE powersync_role WITH REPLICATION LOGIN PASSWORD 'your-powersync-password'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO powersync_role; ALTER DEFAULT PRIVILEGES FOR ROLE planahead IN SCHEMA public GRANT SELECT ON TABLES TO powersync_role; CREATE DATABASE powersync_storage OWNER powersync_role;"
+> docker compose up -d
+> ```
 
 ### Part 5b. If the server already runs nginx (or SamalaCare's Caddy)
 
-Uncomment `SITE_ADDRESS=:80`, `HTTP_PORT=127.0.0.1:8088` and `HTTPS_PORT=127.0.0.1:8443` in `.env`
-(pick ports SamalaCare doesn't use), then send your PlanAhead address to `http://127.0.0.1:8088` from
-nginx, as in SamalaCare's guide.
+Uncomment `SITE_ADDRESS=:80`, `HTTP_PORT=127.0.0.1:8090` and `HTTPS_PORT=127.0.0.1:8453` in `.env`
+(SamalaCare uses 8088 and 8443), then send your PlanAhead address to `http://127.0.0.1:8090` from
+nginx with `deploy/nginx/planahead.conf`. The full steps for the SamalaCare server, including moving
+the data from Render, are in [MOVE_FROM_RENDER.md](MOVE_FROM_RENDER.md).
 
-## Part 6. Connect email, then turn off demo mode
+## Part 6. Connect email (for email reminders)
 
 Either your own mail account (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`; for Gmail use an
 "app password"), or a Resend key (`RESEND_API_KEY`, `RESEND_FROM`) as the original PlanAhead used.
-Then set `DEMO_LINKS=false` and run `docker compose up -d`.
+Then run `docker compose up -d`.
 
 ## Part 7. Build the Android app
 
@@ -109,3 +124,17 @@ If you skip this step, Talk still works with the built-in reader.
 - **Logs:** `docker compose logs -f api`
 - The Web Push key is kept in the `apikeys` volume. Keep it: if it changes, browsers must turn
   reminders on again.
+
+## Part 10. Try it with demo data (optional)
+
+To see every screen filled in, add 5 demo people. Each gets 5 contacts, 5 tasks, 5 meetings and
+5 follow-ups (linked to contacts), a few outcomes, and yesterday closed. It goes through the API, the
+same way the app does, and needs no Node on the server (Docker runs it). Running it again is safe.
+
+```bash
+cd /opt/planahead
+docker run --rm --network host -v "$PWD/deploy/seed:/seed:ro" node:22-alpine node /seed/seed-demo.mjs http://127.0.0.1:8090
+```
+
+Log in with mobile number **90011 00001** (up to 90011 00005) and PIN **1234**. Use `http://127.0.0.1:80`
+instead of `:8090` if PlanAhead is not behind nginx. It needs `SHOW_SIGNIN_CODES=true` (the default).

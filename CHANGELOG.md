@@ -1,7 +1,102 @@
 # PlanAhead changes
 
 Each Android build is named `PlanAhead-android-v<version>-build<number>.apk`. The version and build
-number are shown in the app under **Settings**. The browser version shows the date and time it was built.
+number are also shown in the app: at the bottom of the log-in screen, and under **Settings**.
+The browser version shows its version and the date and time it was built, in the same places.
+
+## 0.4.0 (12 December 2026): everything from the first version is back
+
+When PlanAhead moved to the new setup (0.2.0 and 0.3.0), several things from the first version were left
+out of the screens. They are all back, on Android, iPhone and in the browser.
+
+### Contacts
+
+- **Contact is back on the Create tab**, next to Task, Meeting and Follow-up: name, phone, company,
+  email and notes, each with a 🎤 to speak instead of typing.
+- **Scan a business card** (browser): take a photo and PlanAhead fills in the name, company, phone and
+  email by itself. The photo is kept with the contact, even if the reading fails.
+- **Phone numbers with a country code** (🇮🇳 +91 by default, or pick another), tidied to "98765 43210".
+- **After saving a contact, schedule a follow-up**: tomorrow, in 3 days, next week, or a date and time
+  you pick. You can skip it.
+- **On the Contacts tab**: edit a contact, call, WhatsApp, email, follow up, **Save to phone** (opens
+  the phone's own Add Contact screen, so Google/iCloud sync takes it to WhatsApp), **Export all** to
+  Google or iCloud Contacts, the card photo, and everything linked to that person (past and planned).
+- **Link a task, meeting or follow-up to a contact** when you create it ("Who is it with?"). The
+  contact's name and a tap-to-call number then show on the Plan and Today screens, and the link stays
+  through "no answer", a new follow-up date, and closing the day.
+
+### Create, Plan and Today
+
+- **Find anything**: search tasks, meetings, follow-ups and contacts, past or future, on the Create tab.
+- **From and To times** when creating (the length is worked out for you); a time that has already
+  passed today is refused. The "View in Plan" button on the confirmation takes you to that day.
+- **The waiting list** (not yet on a day) can be edited (text, date, time) again, shows how long each
+  item has waited (aging after 3 days, overdue after 7, stale after 14), notes, "repeats daily",
+  "rolled over" and the contact; sorted oldest first.
+- **Close out day** is back on the Today tab. The outcome note is now above the outcome buttons, so
+  you type first and then pick.
+- Plan and Today show "high", "low", "daily" and "rolled over once / 2×" again; History shows a bar
+  for each of the last 60 days. Deleting anything asks first.
+
+### Settings
+
+- **My digital card QR code** is back: people scan it and you're saved into their Contacts. Your phone
+  (with country code) is on the card.
+- **Notification sound** (chime, bell, silent), **send a test notification**, reminder time as
+  5 / 15 / 30 minutes, and 12-hour times (e.g. 6:30 PM) under each time box.
+- **Install PlanAhead** (browser): an Install button on Android, and the steps for iPhone.
+
+### Server
+
+- A follow-up's contact is kept when it gets "no answer" (the retry later today keeps it), a new
+  follow-up date, a meeting, or rolls over when the day is closed. The phone copy does the same offline.
+- A waiting item can be linked to a contact, or unlinked, later (`contact_id` on `PATCH /api/inbox/{id}`).
+- **Demo data**: `deploy/seed/seed-demo.mjs` adds 5 people (mobile 90011 00001 to 90011 00005, PIN
+  1234), each with 5 contacts, 5 tasks, 5 meetings and 5 follow-ups, through the API. See the
+  deployment guide.
+
+### Not yet on the phone apps
+
+Speaking instead of typing, scanning a card, Save to phone and Export all work in the browser (on
+phones too, at planahead.revalerp.com). The Android and iPhone apps need extra phone parts for these,
+which will come in a later version; everything else is the same on all three.
+
+### Tested
+
+- 20 shared tests (6 new: phone numbers, contact cards, card reading, waiting-list age, the QR code, and
+  a contact kept through no answer, a new date and closing the day, offline).
+- All 11 server tests (1 new: a contact kept through no answer, a new date and closing the day) and the sync tests (two devices, offline and back), against the full Docker setup.
+- The demo data loaded for 5 people, then a browser run through every tab: a contact from Create with a
+  follow-up on a picked date, a follow-up linked to a contact, search, the waiting list, editing and
+  exporting contacts, History, the QR code (read back by a QR reader), an outcome, and closing the day.
+
+## 0.3.0 (12 December 2026): log in with your mobile number, works offline
+
+- **The version is shown on the log-in screen** too (it was only under Settings), so you can check
+  which version a phone or browser is running before logging in.
+- **Log in with your mobile number and a PIN**, the same way as SamalaCare. The first time, type your
+  number and PlanAhead shows a 6-digit code on screen (there is no SMS yet); type it with your name and
+  make a 4 to 6 digit PIN. After that, on any phone or computer: mobile number, then PIN.
+- **Forgot your PIN?** Get a new code from the PIN screen, then make a new PIN. Five wrong PINs lock it
+  for 15 minutes. You can also change your PIN under **Settings**.
+- Email and password are gone from the log-in screen. Email will come back later as a second way in;
+  the server already takes `kind: "mobile" | "email"` on every log-in step.
+- Server: three new tables (`server/db/003_mobile_login.sql`, applied by itself on start) and one
+  setting, `SHOW_SIGNIN_CODES` (default `true`; turn off only once SMS is connected).
+
+### Works offline (PowerSync)
+
+- **Works with no internet** on Android, iPhone and in the browser. Each device keeps a copy of your
+  own tasks, plans, contacts and history. Adding tasks, placing them into days, marking outcomes and
+  closing a day all work offline; changes go up when the connection is back, and changes from your
+  other devices (or the evening sweep) come down by themselves.
+- The header shows **Synced**, **Syncing** or **Offline · N changes waiting to sync**. Tap it to try now.
+- The app opens offline after your first visit (browser) or install (phones). The phone copy is encrypted.
+- Server: a PowerSync service in the Docker setup (one new setting, `POWERSYNC_DB_PASSWORD`), sync
+  tokens and a checked upload endpoint in the API. Changes that can't be saved are kept, not lost.
+- Tested: 6 new on-device planning tests, an end-to-end sync test (two devices, offline and back,
+  another person's data) against PostgreSQL + PowerSync + the API, and a browser run that adds a
+  task offline, reopens the app offline, and sees it reach the server on reconnect.
 
 ## 0.2.0: Talk (Voice AI)
 

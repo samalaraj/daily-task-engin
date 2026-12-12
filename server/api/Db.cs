@@ -58,6 +58,10 @@ public static class Ids
         return Convert.ToHexString(bytes);
     }
 
+    /// <summary>A random string of digits, like a 6-digit sign-in code.</summary>
+    public static string Digits(int n) =>
+        string.Concat(Enumerable.Range(0, n).Select(_ => System.Security.Cryptography.RandomNumberGenerator.GetInt32(10)));
+
     public static string Token() =>
         Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
 }

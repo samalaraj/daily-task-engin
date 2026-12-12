@@ -1,6 +1,6 @@
 // Talking to the PlanAhead middle layer (.NET, server/api). Every call carries the
-// device's session token. Offline storage and sync are added on top of this
-// (PowerSync), so screens should go through the hooks in app/AppContext.tsx.
+// device's session token. Once signed in, the app uses OfflineApi (data/offline.ts) instead,
+// which answers the planning calls from the copy on the device, so they work with no internet.
 
 import type { ItemType, SlotOrigin, SlotStatus } from '../logic/engine';
 
@@ -21,11 +21,14 @@ export interface Me {
   quiet_end: string;
   notify_email: boolean;
   notify_push: boolean;
+  notify_sound: string;
   card_company: string | null;
   card_title: string | null;
   card_email: string | null;
   card_linkedin: string | null;
 }
+
+export type LoginKind = 'mobile' | 'email';
 
 export interface InboxItem {
   id: string;
@@ -134,7 +137,23 @@ export class Api {
     return data as T;
   }
 
-  // Sign-in
+  // Log in with a mobile number: a one-time code (shown on screen until SMS is connected), then a PIN.
+  // `kind` is 'mobile' for now; 'email' can be added later as another way in.
+  lookup(kind: LoginKind, value: string) {
+    return this.call<{ exists: boolean; has_pin: boolean }>('/api/auth/lookup', { kind, value });
+  }
+  requestCode(kind: LoginKind, value: string) {
+    return this.call<{ sent_to: string; code: string | null; expires_in_minutes: number }>('/api/auth/code', { kind, value });
+  }
+  verifyCode(kind: LoginKind, value: string, code: string, deviceLabel: string, name?: string) {
+    return this.call<{ session_token: string; is_new: boolean; has_pin: boolean; me: Me }>('/api/auth/code/verify', { kind, value, code, name, device_label: deviceLabel });
+  }
+  pinLogIn(kind: LoginKind, value: string, pin: string, deviceLabel: string) {
+    return this.call<{ session_token: string; me: Me }>('/api/auth/pin', { kind, value, pin, device_label: deviceLabel });
+  }
+  setPin(pin: string) { return this.call<{ ok: boolean }>('/api/me/pin', { pin }); }
+
+  // Email and password (the earlier sign-in; the app no longer shows it, kept for the move from Render).
   signUp(email: string, password: string, name?: string) {
     return this.call<{ ok: boolean; message: string; demo_link?: string | null }>('/api/auth/signup', { email, password, name });
   }
@@ -182,7 +201,14 @@ export class Api {
   deleteContact(id: string) { return this.call(`/api/contacts/${id}`, undefined, 'DELETE'); }
   contactFollowups(id: string) { return this.call<{ inbox: InboxItem[]; slots: Slot[] }>(`/api/contacts/${id}/followups`); }
 
+  // Offline sync (PowerSync): a short token for the sync service, and changes made on this device.
+  syncToken() { return this.call<{ token: string; expires_at: string; powersync_url: string }>('/api/auth/token', {}); }
+  upload(batch: Array<{ op: string; type: string; id: string; data: Record<string, unknown> }>) {
+    return this.call<{ ok: boolean; applied: number; skipped: number }>('/api/sync/upload', { batch });
+  }
+
   // Notifications: a phone push token (Expo) or a browser Web Push subscription.
+  testPush() { return this.call<{ sent: number }>('/api/me/test-push', {}); }
   registerDevice(p: { kind: 'expo' | 'webpush'; token: string; keys?: { p256dh: string; auth: string } }) {
     return this.call('/api/me/devices', p);
   }

@@ -1,7 +1,7 @@
 {
   "name": "planahead",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "PlanAhead: your day, planned the evening before. Phone app, browser app and server.",
   "workspaces": [
     "packages/*",
@@ -13,10 +13,18 @@
     "web:build": "npm run build -w apps/web",
     "mobile:start": "npm run start -w apps/mobile",
     "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w apps/web && npm run typecheck -w apps/mobile",
-    "test": "npm run test -w packages/core && node --test test/voice.test.js"
+    "test": "npm run test -w packages/core",
+    "test:sync": "tsx server/tests/sync.e2e.ts"
   },
   "overrides": {
     "react": "19.3.0",
     "react-dom": "19.3.0"
+  },
+  "op-sqlite": {
+    "sqlcipher": true
+  },
+  "devDependencies": {
+    "@powersync/node": "^1.4.1",
+    "tsx": "^4.23.15"
   }
 }

@@ -54,7 +54,7 @@ public static class Engine
 
     public static int SlotMinutes(string start, string end) => Math.Max(5, ToMin(end) - ToMin(start));
 
-    public record Rollover(string Text, string Type, int DurationMin, string? Comment, int RolloverCount);
+    public record Rollover(string Text, string Type, int DurationMin, string? Comment, int RolloverCount, string? InboxItemId = null);
     public record CloseResult(int PlannedCount, int DoneCount, int ResolvedCount, int NotDoneCount, List<Rollover> RolloverItems);
 
     /// <summary>Count the day, and list unfinished work to roll back into the backlog at high priority.</summary>
@@ -67,7 +67,7 @@ public static class Engine
             own.Count(s => s.Status == "done"),
             own.Count(s => Resolved.Contains(s.Status)),
             notDone.Count,
-            notDone.Select(s => new Rollover(s.Text, s.Type, SlotMinutes(s.StartTime, s.EndTime), s.Comment, s.RolloverCount + 1)).ToList());
+            notDone.Select(s => new Rollover(s.Text, s.Type, SlotMinutes(s.StartTime, s.EndTime), s.Comment, s.RolloverCount + 1, s.InboxItemId)).ToList());
     }
 
     public static bool InQuietHours(int nowMin, string quietStart, string quietEnd)
