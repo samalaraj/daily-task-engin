@@ -42,6 +42,7 @@ services:
       ConnectionStrings__Main: Host=postgres;Database=planahead;Username=planahead;Password=${DB_PASSWORD}
       App__PublicUrl: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
       App__DemoLinks: ${DEMO_LINKS:-false}
+      App__ShowCodes: ${SHOW_SIGNIN_CODES:-true}
       App__TimeZone: ${TIME_ZONE:-Asia/Kolkata}
       App__VapidSubject: mailto:${CONTACT_EMAIL:-admin@example.com}
       App__AllowedOrigins: "*"

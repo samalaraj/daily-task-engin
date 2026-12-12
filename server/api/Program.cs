@@ -10,6 +10,8 @@ builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email
 
 builder.Services.AddSingleton<Db>();
 builder.Services.AddSingleton<SessionService>();
+builder.Services.AddSingleton<LoginCodes>();
+builder.Services.AddSingleton<Pins>();
 builder.Services.AddSingleton<EmailSender>();
 builder.Services.AddSingleton<PushSender>();
 builder.Services.AddSingleton<RequireUser>();
@@ -63,6 +65,7 @@ app.MapGet("/api/info", (Microsoft.Extensions.Options.IOptions<AppOptions> o) =>
     Results.Ok(new { product = o.Value.ProductName }));
 
 AuthEndpoints.Map(app);
+MobileAuthEndpoints.Map(app);
 PlanEndpoints.Map(app);
 SyncEndpoints.Map(app);
 

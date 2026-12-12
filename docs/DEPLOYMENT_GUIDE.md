@@ -31,8 +31,11 @@ nano .env
 ```
 
 Set `DOMAIN`, `PUBLIC_URL`, `DB_PASSWORD` and `POWERSYNC_DB_PASSWORD` (a second, different long
-random password, for the sync service's read-only database user). Leave `DEMO_LINKS=true` for a first try: the
-verification link then appears on the sign-up screen, so you can try the app before email is set up.
+random password, for the sync service's read-only database user).
+
+People log in with their **mobile number**. The first time (or after forgetting their PIN), PlanAhead
+shows a 6-digit code on screen, and then they make their own 4 to 6 digit PIN. After that it is just
+mobile number and PIN. There is no SMS yet, so leave `SHOW_SIGNIN_CODES=true` (the default).
 
 ## Part 5. Start everything
 
@@ -61,11 +64,11 @@ Uncomment `SITE_ADDRESS=:80`, `HTTP_PORT=127.0.0.1:8090` and `HTTPS_PORT=127.0.0
 nginx with `deploy/nginx/planahead.conf`. The full steps for the SamalaCare server, including moving
 the data from Render, are in [MOVE_FROM_RENDER.md](MOVE_FROM_RENDER.md).
 
-## Part 6. Connect email, then turn off demo mode
+## Part 6. Connect email (for email reminders)
 
 Either your own mail account (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`; for Gmail use an
 "app password"), or a Resend key (`RESEND_API_KEY`, `RESEND_FROM`) as the original PlanAhead used.
-Then set `DEMO_LINKS=false` and run `docker compose up -d`.
+Then run `docker compose up -d`.
 
 ## Part 7. Build the Android app
 

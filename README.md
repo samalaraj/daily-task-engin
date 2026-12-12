@@ -78,7 +78,10 @@ API_URL=http://localhost:5080 npm run test:sync
 
 | Route | What it does |
 |---|---|
-| `POST /api/auth/signup`, `GET /api/auth/verify`, `POST /api/auth/resend` | email + password accounts with a verification link |
+| `POST /api/auth/lookup` | is there an account for this mobile number, and does it have a PIN? |
+| `POST /api/auth/code`, `POST /api/auth/code/verify` | a one-time 6-digit code (shown on screen while `App__ShowCodes` is on, until SMS is connected); verifying it signs in, and makes the account the first time |
+| `POST /api/auth/pin`, `POST /api/me/pin` | log in with mobile number + PIN; make or change the PIN (5 wrong tries lock it for 15 minutes) |
+| `POST /api/auth/signup`, `GET /api/auth/verify`, `POST /api/auth/resend` | the earlier email + password accounts (no longer shown in the app; kept for the move from Render) |
 | `POST /api/auth/login`, `POST /api/auth/signout` | one session per device |
 | `GET/PATCH /api/me` | work hours, lunch, "plan tomorrow at", reminders, quiet hours, business card |
 | `POST /api/me/devices` | register a phone (Expo) or browser (Web Push) for reminders |

@@ -3,7 +3,19 @@
 Each Android build is named `PlanAhead-android-v<version>-build<number>.apk`. The version and build
 number are shown in the app under **Settings**. The browser version shows the date and time it was built.
 
-## Unreleased: works offline (PowerSync)
+## Unreleased: log in with your mobile number
+
+- **Log in with your mobile number and a PIN**, the same way as SamalaCare. The first time, type your
+  number and PlanAhead shows a 6-digit code on screen (there is no SMS yet); type it with your name and
+  make a 4 to 6 digit PIN. After that, on any phone or computer: mobile number, then PIN.
+- **Forgot your PIN?** Get a new code from the PIN screen, then make a new PIN. Five wrong PINs lock it
+  for 15 minutes. You can also change your PIN under **Settings**.
+- Email and password are gone from the log-in screen. Email will come back later as a second way in;
+  the server already takes `kind: "mobile" | "email"` on every log-in step.
+- Server: three new tables (`server/db/003_mobile_login.sql`, applied by itself on start) and one
+  setting, `SHOW_SIGNIN_CODES` (default `true`; turn off only once SMS is connected).
+
+## Works offline (PowerSync)
 
 - **Works with no internet** on Android, iPhone and in the browser. Each device keeps a copy of your
   own tasks, plans, contacts and history. Adding tasks, placing them into days, marking outcomes and

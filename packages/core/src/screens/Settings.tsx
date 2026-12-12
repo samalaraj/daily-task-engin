@@ -20,6 +20,10 @@ export function Settings() {
   const [lead, setLead] = useState(String(me!.reminder_lead_min));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pin, setPin] = useState('');
+  async function changePin() {
+    try { await api.setPin(pin); setPin(''); showToast('PIN changed'); } catch (e) { showToast((e as Error).message); }
+  }
   const set = (k: keyof Form) => (v: string) => setF({ ...f, [k]: v });
 
   async function save(extra: Partial<Me> = {}) {
@@ -50,7 +54,13 @@ export function Settings() {
         <SectionTitle>You</SectionTitle>
         <Field label="Name" value={f.name} onChangeText={set('name')} />
         <Field label="Phone" value={f.phone ?? ''} onChangeText={set('phone')} keyboardType="phone-pad" />
-        <T small mut>Signed in as {me!.email}</T>
+        <T small mut>Logged in with {me!.phone ?? me!.email}</T>
+      </Card>
+      <Card>
+        <SectionTitle>Log-in PIN</SectionTitle>
+        <T small mut>4 to 6 numbers. You type it with your mobile number to log in.</T>
+        <Field testID="change-pin" label="New PIN" value={pin} onChangeText={(t) => setPin(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} />
+        <Button variant="secondary" small label="Change PIN" disabled={pin.length < 4} onPress={changePin} />
       </Card>
       <Card>
         <SectionTitle>Work hours</SectionTitle>

@@ -27,6 +27,8 @@ export interface Me {
   card_linkedin: string | null;
 }
 
+export type LoginKind = 'mobile' | 'email';
+
 export interface InboxItem {
   id: string;
   text: string;
@@ -134,7 +136,23 @@ export class Api {
     return data as T;
   }
 
-  // Sign-in
+  // Log in with a mobile number: a one-time code (shown on screen until SMS is connected), then a PIN.
+  // `kind` is 'mobile' for now; 'email' can be added later as another way in.
+  lookup(kind: LoginKind, value: string) {
+    return this.call<{ exists: boolean; has_pin: boolean }>('/api/auth/lookup', { kind, value });
+  }
+  requestCode(kind: LoginKind, value: string) {
+    return this.call<{ sent_to: string; code: string | null; expires_in_minutes: number }>('/api/auth/code', { kind, value });
+  }
+  verifyCode(kind: LoginKind, value: string, code: string, deviceLabel: string, name?: string) {
+    return this.call<{ session_token: string; is_new: boolean; has_pin: boolean; me: Me }>('/api/auth/code/verify', { kind, value, code, name, device_label: deviceLabel });
+  }
+  pinLogIn(kind: LoginKind, value: string, pin: string, deviceLabel: string) {
+    return this.call<{ session_token: string; me: Me }>('/api/auth/pin', { kind, value, pin, device_label: deviceLabel });
+  }
+  setPin(pin: string) { return this.call<{ ok: boolean }>('/api/me/pin', { pin }); }
+
+  // Email and password (the earlier sign-in; the app no longer shows it, kept for the move from Render).
   signUp(email: string, password: string, name?: string) {
     return this.call<{ ok: boolean; message: string; demo_link?: string | null }>('/api/auth/signup', { email, password, name });
   }
