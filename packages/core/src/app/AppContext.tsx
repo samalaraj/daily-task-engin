@@ -29,6 +29,8 @@ export interface SyncState {
 const NO_SYNC: SyncState = { available: false, connected: false, busy: false, hasSynced: false, lastSyncedAt: null, pending: 0 };
 
 export type Tab = 'create' | 'plan' | 'today' | 'contacts' | 'settings';
+export interface ToastAction { label: string; onPress(): void }
+export interface Toast { text: string; action?: ToastAction }
 
 interface AppState {
   services: PlatformServices;
@@ -45,8 +47,12 @@ interface AppState {
   /** Bumped after any change, so every screen reloads its data. */
   version: number;
   changed(): void;
-  toast: string | null;
-  showToast(text: string): void;
+  toast: Toast | null;
+  /** A short message at the bottom. With an action, it shows a button (e.g. "View in Plan") and stays longer. */
+  showToast(text: string, action?: ToastAction): void;
+  /** Which day the Plan tab shows. Other screens can jump there ("View in Plan"). */
+  planDate: string | null;
+  openPlan(date: string): void;
   sync: SyncState;
   /** Try to reach the sync service again now. */
   syncNow(): void;
@@ -86,7 +92,8 @@ export function AppProvider({ services, children }: { services: PlatformServices
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('today');
   const [version, setVersion] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [planDate, setPlanDate] = useState<string | null>(null);
   const [sync, setSync] = useState<SyncState>(NO_SYNC);
   const dbRef = useRef<AbstractPowerSyncDatabase | null>(null);
   const connectRef = useRef<() => void>(() => undefined);
@@ -205,7 +212,13 @@ export function AppProvider({ services, children }: { services: PlatformServices
       await forget();
     },
     changed() { setVersion((v) => v + 1); },
-    showToast(text) { setToast(text); setTimeout(() => setToast((t) => (t === text ? null : t)), 2600); },
+    showToast(text, action) {
+      const t: Toast = { text, action };
+      setToast(t);
+      setTimeout(() => setToast((cur) => (cur === t ? null : cur)), action ? 6000 : 3000);
+    },
+    planDate,
+    openPlan(date) { setPlanDate(date); setTab('plan'); setToast(null); },
     syncNow() { connectRef.current(); },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

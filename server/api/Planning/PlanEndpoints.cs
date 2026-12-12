@@ -77,6 +77,13 @@ public static class PlanEndpoints
                 if (body.ContainsKey(k)) { sets.Add($"{k}=@{k}"); args.Add(k, Str(k)); }
             foreach (var k in new[] { "duration_min", "priority" })
                 if (Int(k) is { } n) { sets.Add($"{k}=@{k}"); args.Add(k, n); }
+            if (body.ContainsKey("contact_id"))
+            {
+                var cid = Str("contact_id");
+                if (cid is not null && !await c.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM contact WHERE id=@cid AND user_id=@uid)", new { cid, uid = me.Id }))
+                    return Bad("That contact wasn't found.");
+                sets.Add("contact_id=@contact_id"); args.Add("contact_id", cid);
+            }
             if (body.TryGetValue("recurring", out var rec)) { sets.Add("recurring=@recurring"); args.Add("recurring", rec.ValueKind == System.Text.Json.JsonValueKind.True); }
             if (body.ContainsKey("text") && Str("text") is null) return Bad("Say what needs doing.");
             if (sets.Count > 0) await c.ExecuteAsync($"UPDATE inbox_item SET {string.Join(", ", sets)} WHERE id=@id", args);

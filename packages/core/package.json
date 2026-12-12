@@ -10,7 +10,8 @@
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@powersync/common": "^2.5.1"
+    "@powersync/common": "^2.5.1",
+    "qrcode-generator": "^2.0.4"
   },
   "peerDependencies": {
     "react": "^19.3.0",
