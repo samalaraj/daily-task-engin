@@ -13,10 +13,18 @@
     "web:build": "npm run build -w apps/web",
     "mobile:start": "npm run start -w apps/mobile",
     "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w apps/web && npm run typecheck -w apps/mobile",
-    "test": "npm run test -w packages/core"
+    "test": "npm run test -w packages/core",
+    "test:sync": "tsx server/tests/sync.e2e.ts"
   },
   "overrides": {
     "react": "19.3.0",
     "react-dom": "19.3.0"
+  },
+  "op-sqlite": {
+    "sqlcipher": true
+  },
+  "devDependencies": {
+    "@powersync/node": "^1.4.1",
+    "tsx": "^4.23.15"
   }
 }

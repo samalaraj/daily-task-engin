@@ -2,7 +2,8 @@
 
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import { PlanAheadApp, type PlatformServices } from '@planahead/core';
+import { PowerSyncDatabase } from '@powersync/web';
+import { AppSchema, PlanAheadApp, type PlatformServices } from '@planahead/core';
 
 // Browser versions of the few platform pieces. Everything else is shared with the phone app.
 
@@ -11,11 +12,23 @@ function b64ToBytes(b64url: string) {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
+const dbs = new Map<string, PowerSyncDatabase>();
+
 function makeServices(): PlatformServices {
   // The browser app is served by the same server as the API (Caddy passes /api on),
   // so it talks to its own address unless NEXT_PUBLIC_SERVER_URL says otherwise (local development).
   const server = process.env.NEXT_PUBLIC_SERVER_URL || window.location.origin;
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    // Keep the files this first visit loaded, so the app also opens with no internet next time
+    // (the service worker only sees requests from the second visit on). Same cache as public/sw.js.
+    navigator.serviceWorker.ready.then(async () => {
+      const own = performance.getEntriesByType('resource').map((e) => e.name)
+        .filter((u) => u.startsWith(window.location.origin) && !/\/(api|sync)\//.test(u));
+      const cache = await caches.open('planahead-app-v1');
+      await Promise.all(['/', ...own].map((u) => cache.match(u).then((hit) => (hit ? undefined : cache.add(u))).catch(() => undefined)));
+    }).catch(() => undefined);
+  }
   return {
     platform: 'web',
     defaultServerUrl: server,
@@ -25,6 +38,20 @@ function makeServices(): PlatformServices {
       async get(k) { return window.localStorage.getItem(k); },
       async set(k, v) { window.localStorage.setItem(k, v); },
       async remove(k) { window.localStorage.removeItem(k); },
+    },
+    // The offline copy lives in the browser's own storage (wa-sqlite on OPFS or IndexedDB).
+    // The worker files are copied to /@powersync by scripts/assets.mjs.
+    async openDatabase(userId) {
+      const existing = dbs.get(userId);
+      if (existing && !existing.closed) return existing;
+      const db = new PowerSyncDatabase({
+        schema: AppSchema,
+        database: { dbFilename: `planahead-${userId}.db`, worker: '/@powersync/worker.js' },
+        sync: { worker: '/@powersync/worker.js' },
+      });
+      await db.init();
+      dbs.set(userId, db);
+      return db;
     },
     phone: {
       call(n) { window.location.href = `tel:${n}`; },

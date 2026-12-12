@@ -3,6 +3,20 @@
 Each Android build is named `PlanAhead-android-v<version>-build<number>.apk`. The version and build
 number are shown in the app under **Settings**. The browser version shows the date and time it was built.
 
+## Unreleased: works offline (PowerSync)
+
+- **Works with no internet** on Android, iPhone and in the browser. Each device keeps a copy of your
+  own tasks, plans, contacts and history. Adding tasks, placing them into days, marking outcomes and
+  closing a day all work offline; changes go up when the connection is back, and changes from your
+  other devices (or the evening sweep) come down by themselves.
+- The header shows **Synced**, **Syncing** or **Offline · N changes waiting to sync**. Tap it to try now.
+- The app opens offline after your first visit (browser) or install (phones). The phone copy is encrypted.
+- Server: a PowerSync service in the Docker setup (one new setting, `POWERSYNC_DB_PASSWORD`), sync
+  tokens and a checked upload endpoint in the API. Changes that can't be saved are kept, not lost.
+- Tested: 6 new on-device planning tests, an end-to-end sync test (two devices, offline and back,
+  another person's data) against PostgreSQL + PowerSync + the API, and a browser run that adds a
+  task offline, reopens the app offline, and sees it reach the server on reconnect.
+
 ## 0.2.0 (11 December 2026): same architecture as SamalaCare
 
 - **Android and iPhone apps.** An Expo (React Native) app, built by GitHub Actions: an APK on every

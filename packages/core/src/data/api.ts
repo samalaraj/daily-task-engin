@@ -1,6 +1,6 @@
 // Talking to the PlanAhead middle layer (.NET, server/api). Every call carries the
-// device's session token. Offline storage and sync are added on top of this
-// (PowerSync), so screens should go through the hooks in app/AppContext.tsx.
+// device's session token. Once signed in, the app uses OfflineApi (data/offline.ts) instead,
+// which answers the planning calls from the copy on the device, so they work with no internet.
 
 import type { ItemType, SlotOrigin, SlotStatus } from '../logic/engine';
 
@@ -181,6 +181,12 @@ export class Api {
   updateContact(id: string, c: Partial<Contact>) { return this.call<Contact>(`/api/contacts/${id}`, c, 'PATCH'); }
   deleteContact(id: string) { return this.call(`/api/contacts/${id}`, undefined, 'DELETE'); }
   contactFollowups(id: string) { return this.call<{ inbox: InboxItem[]; slots: Slot[] }>(`/api/contacts/${id}/followups`); }
+
+  // Offline sync (PowerSync): a short token for the sync service, and changes made on this device.
+  syncToken() { return this.call<{ token: string; expires_at: string; powersync_url: string }>('/api/auth/token', {}); }
+  upload(batch: Array<{ op: string; type: string; id: string; data: Record<string, unknown> }>) {
+    return this.call<{ ok: boolean; applied: number; skipped: number }>('/api/sync/upload', { batch });
+  }
 
   // Notifications: a phone push token (Expo) or a browser Web Push subscription.
   registerDevice(p: { kind: 'expo' | 'webpush'; token: string; keys?: { p256dh: string; auth: string } }) {

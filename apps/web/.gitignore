@@ -4,3 +4,4 @@ public/icons/
 public/manifest.json
 node_modules/
 tsconfig.tsbuildinfo
+public/@powersync/

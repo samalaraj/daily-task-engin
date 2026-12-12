@@ -52,6 +52,7 @@ jobs:
         env:
           ConnectionStrings__Main: Host=localhost;Database=planahead;Username=planahead;Password=ci-password
           App__KeyPath: ${{ runner.temp }}/keys/vapid.json
+          App__SyncKeyPath: ${{ runner.temp }}/keys/sync-signing-key.json
           App__DemoLinks: 'true'
           ASPNETCORE_URLS: http://localhost:5080
         run: |
@@ -62,6 +63,54 @@ jobs:
       - name: API log
         if: always()
         run: cat ${{ runner.temp }}/api.log
+
+  sync:
+    name: Offline sync (PowerSync)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Start PostgreSQL with logical replication (as in deploy/docker-compose.yml)
+        run: |
+          docker run -d --name pg --network host -e POSTGRES_USER=planahead -e POSTGRES_DB=planahead -e POSTGRES_PASSWORD=ci-password \
+            -e POWERSYNC_DB_PASSWORD=ci-ps-password -v "$PWD/deploy/postgres-init:/docker-entrypoint-initdb.d:ro" \
+            postgres:17 postgres -c wal_level=logical -c max_wal_senders=10 -c max_replication_slots=10
+          for i in $(seq 1 30); do docker exec pg pg_isready -U planahead -d planahead && break; sleep 2; done
+      - run: dotnet build server/api/PlanAhead.Api.csproj -c Release
+      - name: Start the API
+        env:
+          ConnectionStrings__Main: Host=localhost;Database=planahead;Username=planahead;Password=ci-password
+          App__KeyPath: ${{ runner.temp }}/keys/vapid.json
+          App__SyncKeyPath: ${{ runner.temp }}/keys/sync-signing-key.json
+          App__DemoLinks: 'true'
+          App__PowerSyncUrl: http://localhost:8080
+          ASPNETCORE_URLS: http://localhost:5080
+        run: |
+          nohup dotnet server/api/bin/Release/net10.0/PlanAhead.Api.dll > ${{ runner.temp }}/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5080/api/health && break; sleep 2; done
+      - name: Start PowerSync (server/powersync config)
+        run: |
+          docker run -d --name powersync --network host -v "$PWD/server/powersync:/config:ro" \
+            -e POWERSYNC_CONFIG_PATH=/config/service.yaml \
+            -e PS_DATA_SOURCE_URI=postgresql://powersync_role:ci-ps-password@localhost:5432/planahead -e PS_DATA_SOURCE_SSLMODE=disable \
+            -e PS_STORAGE_URI=postgresql://powersync_role:ci-ps-password@localhost:5432/powersync_storage -e PS_STORAGE_SSLMODE=disable \
+            -e PS_JWKS_URI=http://localhost:5080/.well-known/jwks.json \
+            journeyapps/powersync-service:latest start -r unified
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8080/probes/liveness && break; sleep 2; done
+      - name: Sync tests (devices online, offline, two devices, other people's rows)
+        run: API_URL=http://localhost:5080 npm run test:sync
+      - name: Logs
+        if: always()
+        run: |
+          cat ${{ runner.temp }}/api.log | tail -100
+          docker logs powersync 2>&1 | tail -100
 
   images:
     name: Server images build

@@ -17,8 +17,11 @@ services:
       POSTGRES_USER: planahead
       POSTGRES_DB: planahead
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POWERSYNC_DB_PASSWORD: ${POWERSYNC_DB_PASSWORD:?Set POWERSYNC_DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Makes the PowerSync database user the first time the database starts.
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U planahead -d planahead"]
       interval: 5s
@@ -42,6 +45,8 @@ services:
       App__TimeZone: ${TIME_ZONE:-Asia/Kolkata}
       App__VapidSubject: mailto:${CONTACT_EMAIL:-admin@example.com}
       App__AllowedOrigins: "*"
+      # Where phones find PowerSync. Empty = this same address (Caddy passes the sync paths on).
+      App__PowerSyncUrl: ${POWERSYNC_URL:-}
       Email__Host: ${SMTP_HOST:-}
       Email__Port: ${SMTP_PORT:-587}
       Email__User: ${SMTP_USER:-}
@@ -53,15 +58,36 @@ services:
     volumes:
       - apikeys:/data
 
-  # Caddy: the front door. Serves the browser app, passes /api to the middle layer,
-  # and gets the https certificate by itself.
+  # PowerSync: keeps a copy of each person's plans on their phone and in their browser, so PlanAhead
+  # works with no internet, and sends changes both ways when the connection is back.
+  # It reads changes from the database (logical replication) as the read-only powersync_role.
+  powersync:
+    image: journeyapps/powersync-service:${POWERSYNC_VERSION:-latest}
+    restart: unless-stopped
+    command: ["start", "-r", "unified"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      api: { condition: service_started }
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      NODE_OPTIONS: --max-old-space-size=1000
+      PS_DATA_SOURCE_URI: postgresql://powersync_role:${POWERSYNC_DB_PASSWORD}@postgres:5432/planahead
+      PS_DATA_SOURCE_SSLMODE: disable
+      PS_STORAGE_URI: postgresql://powersync_role:${POWERSYNC_DB_PASSWORD}@postgres:5432/powersync_storage
+      PS_STORAGE_SSLMODE: disable
+      PS_JWKS_URI: http://api:8080/.well-known/jwks.json
+    volumes:
+      - ../server/powersync:/config:ro
+
+  # Caddy: the front door. Serves the browser app, passes /api to the middle layer and
+  # the sync paths to PowerSync, and gets the https certificate by itself.
   caddy:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
     image: planahead-web:latest
     restart: unless-stopped
-    depends_on: [api]
+    depends_on: [api, powersync]
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"

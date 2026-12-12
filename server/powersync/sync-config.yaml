@@ -1,0 +1,27 @@
+# What each person's phone or browser keeps a copy of, so PlanAhead works with no internet.
+# Enforced by the PowerSync service, not by the app: a device only ever receives its own person's rows.
+# auth.user_id() is the signed-in person (the "sub" of the token the API signs).
+#
+# Changes to this file need a restart of the powersync container.
+
+config:
+  edition: 3
+
+streams:
+  mine:
+    auto_subscribe: true
+    with:
+      my_org: SELECT org_id FROM app_user WHERE id = auth.user_id()
+    queries:
+      # Only the settings the app shows; never password or verification fields.
+      - SELECT id, org_id, name, phone, email, work_start, work_end, lunch_start, lunch_dur_min, auto_generate_time,
+          reminder_lead_min, quiet_start, quiet_end, notify_email, notify_push, notify_sound,
+          card_company, card_title, card_email, card_linkedin
+        FROM app_user WHERE id = auth.user_id()
+      - SELECT id, name, timezone FROM organization WHERE id IN my_org
+      - SELECT * FROM contact WHERE user_id = auth.user_id()
+      - SELECT * FROM inbox_item WHERE user_id = auth.user_id()
+      - SELECT * FROM plan WHERE user_id = auth.user_id()
+      - SELECT * FROM plan_slot WHERE user_id = auth.user_id()
+      - SELECT * FROM calendar_event WHERE user_id = auth.user_id()
+      - SELECT * FROM day_history WHERE user_id = auth.user_id()

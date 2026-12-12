@@ -6,7 +6,8 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
-import { colors, PlanAheadApp, type PlatformServices } from '@planahead/core';
+import { PowerSyncDatabase } from '@powersync/react-native';
+import { AppSchema, colors, PlanAheadApp, type PlatformServices } from '@planahead/core';
 
 // Phone versions of the few platform pieces. Every screen is shared with the browser app.
 
@@ -20,6 +21,26 @@ Notifications.setNotificationHandler({
 // SecureStore keys may only hold letters, digits, ".", "-" and "_".
 const key = (k: string) => k.replace(/[^a-zA-Z0-9._-]/g, '_');
 
+/**
+ * The offline copy on the phone is encrypted (SQLCipher). Its key is made on first use and kept in the
+ * phone's secure storage (Keychain on iPhone, Keystore on Android), one per signed-in person.
+ */
+async function databaseKey(userId: string) {
+  const name = `planahead_dbkey_${userId.replace(/[^a-zA-Z0-9]/g, '')}`;
+  let k = await SecureStore.getItemAsync(name);
+  if (!k) {
+    const bytes = new Uint8Array(32);
+    const c = (globalThis as { crypto?: { getRandomValues?: (a: Uint8Array) => Uint8Array } }).crypto;
+    if (c?.getRandomValues) c.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    k = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    await SecureStore.setItemAsync(name, k);
+  }
+  return k;
+}
+
+const dbs = new Map<string, PowerSyncDatabase>();
+
 function makeServices(): PlatformServices {
   const build = process.env.EXPO_PUBLIC_BUILD_NUMBER;
   return {
@@ -31,6 +52,17 @@ function makeServices(): PlatformServices {
       get: (k) => SecureStore.getItemAsync(key(k)),
       set: (k, v) => SecureStore.setItemAsync(key(k), v),
       remove: (k) => SecureStore.deleteItemAsync(key(k)),
+    },
+    async openDatabase(userId) {
+      const existing = dbs.get(userId);
+      if (existing && !existing.closed) return existing;
+      const db = new PowerSyncDatabase({
+        schema: AppSchema,
+        database: { dbFilename: `planahead-${userId}.db`, sqliteOptions: { encryptionKey: await databaseKey(userId) } },
+      });
+      await db.init();
+      dbs.set(userId, db);
+      return db;
     },
     phone: {
       call(n) { Linking.openURL(`tel:${n}`); },
