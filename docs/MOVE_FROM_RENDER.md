@@ -75,10 +75,12 @@ sudo certbot --nginx -d planahead.revalerp.com
 ```
 
 `nginx -t` must say the test is successful before the reload. The reload does not interrupt SamalaCare.
-Now `https://planahead.revalerp.com` shows the PlanAhead sign-in screen. **Don't sign up yet**: the import
-in step 5 needs an empty database.
+Now `https://planahead.revalerp.com` shows the PlanAhead sign-in screen. Starting fresh? Sign up and go
+straight to step 6. Moving Render's data? **Don't sign up yet**: the import in step 5 needs an empty database.
 
-## Step 4. Copy the data off Render
+## Step 4. Copy the data off Render (skip when starting fresh)
+
+Render held only test data so far, so these two steps are optional. They are here for any later move.
 
 Pick a quiet time; from here until step 6, changes made on Render are not carried over.
 
@@ -103,7 +105,7 @@ Pick a quiet time; from here until step 6, changes made on Render are not carrie
 
    `engine.db` should be about the size `ls -l` showed on Render.
 
-## Step 5. Load it into the new PlanAhead
+## Step 5. Load it into the new PlanAhead (skip when starting fresh)
 
 ```bash
 cd /opt/planahead/deploy
@@ -171,10 +173,8 @@ Updating later: `cd /opt/planahead && git pull && cd deploy && docker compose up
 - [ ] `/opt/planahead` cloned, `.env` filled (passwords, email, the three port lines, `DEMO_LINKS=false`)
 - [ ] `docker compose ps` all Up; `curl http://127.0.0.1:8090/api/health` ok
 - [ ] nginx site added, `nginx -t` ok, certbot done, https address shows the sign-in screen
-- [ ] Nobody signed up on the new server yet
-- [ ] `engine.db` and `vapid.json` copied from Render
-- [ ] `import.sh` finished; counts match what you expect
-- [ ] Logged in with an old account; data looks right; a browser reminder arrives
+- [ ] Fresh start: signed up and logged in; a browser reminder arrives
+- [ ] Or, moving data: nobody signed up first, `engine.db` and `vapid.json` copied, `import.sh` finished, old account logs in
 - [ ] People told the new address; `SERVER_URL` updated and phone apps rebuilt
 - [ ] Nightly backup in crontab
 - [ ] A week later: Render suspended, then deleted; `render.yaml` removed
