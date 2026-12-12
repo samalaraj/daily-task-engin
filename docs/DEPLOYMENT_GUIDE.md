@@ -56,9 +56,10 @@ If it stays on "Offline", check `docker compose logs powersync`.
 
 ### Part 5b. If the server already runs nginx (or SamalaCare's Caddy)
 
-Uncomment `SITE_ADDRESS=:80`, `HTTP_PORT=127.0.0.1:8088` and `HTTPS_PORT=127.0.0.1:8443` in `.env`
-(pick ports SamalaCare doesn't use), then send your PlanAhead address to `http://127.0.0.1:8088` from
-nginx, as in SamalaCare's guide.
+Uncomment `SITE_ADDRESS=:80`, `HTTP_PORT=127.0.0.1:8090` and `HTTPS_PORT=127.0.0.1:8453` in `.env`
+(SamalaCare uses 8088 and 8443), then send your PlanAhead address to `http://127.0.0.1:8090` from
+nginx with `deploy/nginx/planahead.conf`. The full steps for the SamalaCare server, including moving
+the data from Render, are in [MOVE_FROM_RENDER.md](MOVE_FROM_RENDER.md).
 
 ## Part 6. Connect email, then turn off demo mode
 

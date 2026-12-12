@@ -73,6 +73,9 @@ public static class AuthEndpoints
             if (row is null || !Passwords.Verify(req.Password ?? "", row.PasswordHash))
                 return Results.Json(new { error = "Incorrect email or password." }, statusCode: 401);
             if (!row.Verified) return Results.Json(new { error = "Please verify your email first. Check your inbox for the link." }, statusCode: 403);
+            // Accounts moved from the old server carry its scrypt hash; store this one in the current format.
+            if (Passwords.NeedsRehash(row.PasswordHash))
+                await c.ExecuteAsync("UPDATE app_user SET password_hash=@hash WHERE id=@id", new { hash = Passwords.Hash(req.Password!), id = row.Id });
             var token = await sessions.CreateAsync(row.Id, req.DeviceLabel);
             var me = await c.QuerySingleAsync<UserRow>($"{UserRow.Select} WHERE u.id=@id", new { id = row.Id });
             return Results.Ok(new { session_token = token, me });
