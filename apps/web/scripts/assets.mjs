@@ -12,4 +12,8 @@ const require = createRequire(import.meta.url);
 const entry = require.resolve('@powersync/web');
 const psDir = entry.slice(0, entry.lastIndexOf('@powersync/web') + '@powersync/web'.length);
 cpSync(path.join(psDir, 'dist', 'worker'), 'public/@powersync', { recursive: true });
-console.log('Copied icons, manifest and PowerSync workers to public/');
+// The Light AI in the browser (MediaPipe GenAI runs Gemma on the computer's graphics chip via WebGPU).
+const gEntry = require.resolve('@mediapipe/tasks-genai');
+const genai = gEntry.slice(0, gEntry.lastIndexOf('@mediapipe/tasks-genai') + '@mediapipe/tasks-genai'.length);
+cpSync(path.join(genai, 'wasm'), 'public/mediapipe-genai', { recursive: true });
+console.log('Copied icons, manifest, PowerSync workers and the AI runtime to public/');

@@ -4,6 +4,40 @@ Each Android build is named `PlanAhead-android-v<version>-build<number>.apk`. Th
 number are also shown in the app: at the bottom of the log-in screen, and under **Settings**.
 The browser version shows its version and the date and time it was built, in the same places.
 
+## 0.5.0 (12 December 2026): Talk and the Light AI
+
+You can now add everything by voice, on Android, iPhone and in the browser.
+
+### Talk (the 🎙️ button, bottom right, on every screen)
+
+- **Tap and talk, or type.** Say one thing or several at once, for example "Call the bank tomorrow at
+  10 and meeting with Ravi on Friday from 3 to 4 pm". PlanAhead shows **What I heard**, you fix or
+  remove anything, and then save. Nothing is saved before you check it.
+- **Tasks, meetings and follow-ups**, with the day, the time (or a from–to time), "urgent" or "low
+  priority", and "every day".
+- **Contacts by voice**: "Add contact Ravi Kumar from Infosys, phone 98765 43210, email ravi at infosys
+  dot com, met at AgriTech Expo". Numbers can be said digit by digit ("nine eight seven…", "double
+  four"). Add "and call him tomorrow at 11" and the call is saved too, linked to Ravi.
+- **Mark things done**: "I finished the gym".
+- **Ask**: "What's on tomorrow?", "What's next?". The answer is read aloud (you can turn reading aloud
+  off on the Talk screen or in Settings).
+- A task that names one of your contacts ("Call Ravi Kumar") is linked to that contact.
+
+### The Light AI (the same as SamalaCare)
+
+- A small AI model (Gemma 3 1B) that runs **on your phone or computer**, so what you say never leaves
+  the device. Download it once in **Settings → Talk**. It needs a phone with about 6 GB of memory, or
+  Chrome or Edge on a computer.
+- If the Light AI is not downloaded, is slow, or is unsure, Talk uses PlanAhead's built-in reader
+  instead, so Talk always works.
+
+### A 🎤 on every input box
+
+- Speak instead of typing in every text box: Create (task, search, edit), Plan (new slot, edit), Today
+  (outcome note), Contacts (search, name, phone, company, email, notes, "Who is it with?") and Settings
+  (your name and card details). Spoken emails like "priya dot sharma at tata dot com" become
+  priya.sharma@tata.com, and spoken phone numbers become "98765 43210".
+
 ## 0.4.0 (12 December 2026): everything from the first version is back
 
 When PlanAhead moved to the new setup (0.2.0 and 0.3.0), several things from the first version were left

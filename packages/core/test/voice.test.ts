@@ -97,7 +97,7 @@ test('problems are caught before saving', () => {
   assert.equal(R.problemWith(add({ date: '2026-12-12', from: '10:00' }), now), null);
 });
 
-// ---------- the small AI, and falling back to the reader ----------
+// ---------- the Light AI, and falling back to the reader ----------
 
 const ctx = { now, slots };
 const fakeAi = (reply: string | (() => Promise<string>), status: 'ready' | 'missing' = 'ready'): OnDeviceAi => ({
@@ -137,4 +137,48 @@ test('AI replies are cleaned up', () => {
   assert.deepEqual(a[1], { kind: 'done', slotId: '1', slotText: 'Gym', text: 'Gym', said: 'x' });
   assert.deepEqual(a[2], { kind: 'ask', what: 'next', date: '2026-12-11', said: 'x' });
   assert.equal(aiAgreesWithReader([{ ...a[0], date: '2026-12-01' } as R.AddAction], [], now), false); // a day in the past
+});
+
+// ---------- contacts by voice ----------
+
+test('a contact with company, phone, email and where you met', () => {
+  const c = one('Add contact Ravi Kumar from Infosys, phone 98765 43210, email ravi at infosys dot com, met at AgriTech Expo');
+  assert.deepEqual([c.kind, c.name, c.company, c.phone, c.email, c.notes],
+    ['contact', 'Ravi Kumar', 'Infosys', '+91 98765 43210', 'ravi@infosys.com', 'Met at AgriTech Expo']);
+});
+
+test('spoken digits and "I met …"', () => {
+  const c = one('I met Priya Sharma, her number is nine eight seven six five double four three two one');
+  assert.equal(c.kind, 'contact');
+  assert.equal(c.name, 'Priya Sharma');
+  assert.equal(c.phone, '+91 98765 44321');
+});
+
+test('a contact and a call with them in one go', () => {
+  const [c, t] = parse('save a contact called Anil, email anil.k@gmail.com and call him tomorrow at 10');
+  assert.deepEqual([c.kind, c.name, c.email], ['contact', 'Anil', 'anil.k@gmail.com']);
+  assert.deepEqual([t.kind, t.text, t.date, t.from], ['add', 'Call Anil', '2026-12-12', '10:00']);
+});
+
+test('a contact needs a name, and a good email', () => {
+  assert.match(R.problemWith({ kind: 'contact', name: '', phone: null, company: '', email: '', notes: '', said: '' })!, /name/i);
+  assert.match(R.problemWith({ kind: 'contact', name: 'Ravi', phone: null, company: '', email: 'ravi@', notes: '', said: '' })!, /email/i);
+  assert.equal(R.problemWith({ kind: 'contact', name: 'Ravi', phone: '+91 98765 43210', company: '', email: 'r@x.com', notes: '', said: '' }), null);
+});
+
+test('spoken emails in an email box', () => {
+  assert.equal(R.spokenEmail('Ravi dot K at Gmail dot com'), 'ravi.k@gmail.com');
+  assert.equal(R.spokenEmail('anil_k@yahoo.in'), 'anil_k@yahoo.in');
+});
+
+test('the AI can add a contact, but must keep the number that was said', async () => {
+  const said = 'add contact Ravi Kumar phone 98765 43210';
+  const good = '[{"kind":"contact","name":"Ravi Kumar","phone":"9876543210","company":"","email":"","notes":""}]';
+  const r = await interpretTalk(said, ctx, fakeAi(good));
+  assert.equal(r.by, 'ai');
+  assert.deepEqual([(r.actions[0] as any).name, (r.actions[0] as any).phone], ['Ravi Kumar', '+91 98765 43210']);
+  const bad = '[{"kind":"contact","name":"Ravi Kumar","phone":"9876543211","company":"","email":"","notes":""}]';
+  const r2 = await interpretTalk(said, ctx, fakeAi(bad));
+  assert.equal(r2.by, 'reader');
+  assert.equal((r2.actions[0] as any).phone, '+91 98765 43210');
 });

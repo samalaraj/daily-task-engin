@@ -30,6 +30,7 @@ const BASE = 'http://localhost:4310';
 // ---- a stand-in for the .NET API ----
 const me = { id: 'u1', org_id: 'o1', name: 'Raj', email: 'raj@example.com', phone: null, timezone: 'Asia/Kolkata', work_start: '09:00', work_end: '18:00', lunch_start: '13:00', lunch_dur_min: 45, auto_generate_time: '20:00', reminder_lead_min: 15, quiet_start: '22:00', quiet_end: '07:00', notify_email: false, notify_push: false, card_company: null, card_title: null, card_email: null, card_linkedin: null };
 const items = [];
+const contacts = [];
 const plans = { [today]: [{ id: 's1', plan_id: 'p1', inbox_item_id: null, start_time: '23:00', end_time: '23:30', text: 'Evening walk', type: 'task', status: 'scheduled', priority: 2, origin: 'manual', comment: null, rollover_count: 0, recurring: false }] };
 let slotN = 2;
 async function fakeApi(route) {
@@ -54,7 +55,13 @@ async function fakeApi(route) {
   if (m) return json(200, { id: 'p', plan_date: m[1], slots: (plans[m[1]] ?? []).sort((a, b) => a.start_time.localeCompare(b.start_time)) });
   m = /^\/api\/slots\/(\w+)\/outcome$/.exec(p);
   if (m) { const s = Object.values(plans).flat().find((x) => x.id === m[1]); s.status = body.outcome; return json(200, { slot: s }); }
-  if (p === '/api/history' || p === '/api/contacts') return json(200, []);
+  if (p === '/api/contacts' && req.method() === 'POST') {
+    const c = { id: `c${contacts.length + 1}`, phone: null, company: null, email: null, notes: null, photo_data_url: null, created_at: new Date().toISOString(), ...body };
+    contacts.push(c);
+    return json(201, c);
+  }
+  if (p === '/api/contacts') return json(200, contacts);
+  if (p === '/api/history') return json(200, []);
   return json(200, {});
 }
 
@@ -147,16 +154,75 @@ try {
   expect(plans[today][0].status === 'done', 'slot marked done');
   step('typed "I finished the evening walk" and it was marked done');
 
-  // 4. Settings shows the small AI card (no WebGPU in this test browser, so it says why).
+  // 4. A new contact and a call with them, in one sentence.
   await testId('talk-done').click();
+  await testId('talk-fab').click();
+  await testId('talk-mic').click();
+  await page.waitForFunction(() => window.__listening);
+  await page.evaluate(() => window.__say('Add contact Ravi Kumar from Infosys, phone nine eight seven six five four three two one zero, email ravi at infosys dot com, met at AgriTech Expo and call him tomorrow at 11'));
+  await testId('talk-mic').click();
+  await testId('heard-1').waitFor();
+  const heardC = await page.locator('body').innerText();
+  expect(/New contact: Ravi Kumar/.test(heardC) && /Infosys/.test(heardC) && /\+91 98765 43210/.test(heardC) && /ravi@infosys\.com/.test(heardC) && /Call Ravi/.test(heardC), 'contact heard: ' + heardC);
+  step('heard a contact and a call');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/6-contact-review.png` });
+  await testId('edit-0').click();
+  await testId('edit-company').fill('Infosys Ltd');
+  await testId('edit-done').click();
+  await testId('talk-save').click();
+  await testId('talk-result').waitFor();
+  const resC = await testId('talk-result').innerText();
+  expect(/Saved one contact and added one thing/.test(resC) && /Ravi Kumar: saved to your contacts/.test(resC), 'contact result: ' + resC);
+  const ravi = contacts.find((c) => c.name === 'Ravi Kumar');
+  expect(ravi && ravi.company === 'Infosys Ltd' && ravi.phone === '+91 98765 43210' && ravi.email === 'ravi@infosys.com' && /AgriTech Expo/.test(ravi.notes), 'contact saved: ' + JSON.stringify(contacts));
+  const call = items.find((i) => i.text === 'Call Ravi');
+  expect(call && call.contact_id === ravi.id && call.preferred_time === '11:00', 'call linked to contact: ' + JSON.stringify(items));
+  step('saved the contact and linked the call to it: ' + resC.replace(/\s+/g, ' ').slice(0, 90));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/7-contact-result.png` });
+
+  // 5. The Contacts page: every box has a mic.
+  await testId('talk-done').click();
+  await testId('tab-contacts').click();
+  await testId('contact-filter-mic').waitFor();
+  await testId('contacts-add').click();
+  const dictate = async (id, words) => {
+    await testId(id).click();
+    await page.waitForFunction(() => window.__listening);
+    await page.evaluate((w) => window.__say(w), words);
+    await testId(id).click();
+    await page.waitForFunction(() => !window.__listening);
+    await page.waitForTimeout(80);
+  };
+  await dictate('contact-name-mic', 'Priya Sharma');
+  await dictate('contact-phone-mic', 'nine eight seven six five one two three four five');
+  await dictate('contact-company-mic', 'Tata Steel');
+  await dictate('contact-email-mic', 'priya dot sharma at tata dot com');
+  await dictate('contact-notes-mic', 'interested in the cold press oil');
+  const vals = await page.evaluate(() => ['contact-name', 'contact-phone', 'contact-company', 'contact-email', 'contact-notes'].map((id) => document.querySelector(`[data-testid="${id}"]`).value));
+  expect(JSON.stringify(vals) === JSON.stringify(['Priya Sharma', '98765 12345', 'Tata Steel', 'priya.sharma@tata.com', 'interested in the cold press oil']), 'dictated fields: ' + JSON.stringify(vals));
+  step('Contacts page: name, phone, company, email and notes all filled by voice');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/8-contact-form.png` });
+  await testId('save-contact').click();
+  await page.waitForFunction(() => document.body.innerText.includes('Priya Sharma'));
+  expect(contacts.some((c) => c.name === 'Priya Sharma' && c.phone === '+91 98765 12345' && c.email === 'priya.sharma@tata.com'), 'Priya saved: ' + JSON.stringify(contacts));
+  step('saved the contact typed by voice');
+
+  // Mics on the other pages too.
+  for (const [tab, ids] of [['create', ['search-mic']], ['settings', []]]) {
+    await testId(`tab-${tab}`).click();
+    for (const id of ids) await testId(id).waitFor({ timeout: 5000 });
+  }
+  step('Create page search has a mic');
+
+  // 6. Settings shows the Light AI card (no WebGPU in this test browser, so it says why).
   await page.locator('[data-testid="tab-settings"]').click();
   await testId('voice-card').waitFor();
   const card = await testId('voice-card').innerText();
-  expect(/Small AI in this browser/.test(card) && /WebGPU/.test(card), 'AI card: ' + card);
+  expect(/Light AI in this browser/.test(card) && /WebGPU/.test(card), 'AI card: ' + card);
   step('Settings: ' + card.split('\n').slice(2, 3).join(' '));
-  if (SHOTS) { await testId('voice-card').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/6-settings.png` }); }
+  if (SHOTS) { await testId('voice-card').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/9-settings.png` }); }
 
-  // 5. A browser with no speech recognition.
+  // 7. A browser with no speech recognition.
   const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx2.addInitScript(() => { localStorage.setItem('planahead.session', 't'); delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
   await ctx2.route(/\/api\//, fakeApi);

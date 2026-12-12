@@ -11,6 +11,8 @@
 //     -> a "done" action matched against today's plan
 //   "What's on tomorrow?" / "What's next?"
 //     -> an "ask" action that Talk answers out loud
+//   "Add contact Ravi Kumar from Infosys, phone 98765 43210, email ravi at infosys dot com"
+//     -> a "contact" action
 
 import type { ItemType } from './engine';
 
@@ -45,7 +47,18 @@ export interface AskAction {
   answer?: string;
 }
 
-export type VoiceAction = AddAction | DoneAction | AskAction;
+export interface ContactAction {
+  kind: 'contact';
+  name: string;
+  /** "+91 98765 43210", or null. */
+  phone: string | null;
+  company: string;
+  email: string;
+  notes: string;
+  said: string;
+}
+
+export type VoiceAction = AddAction | DoneAction | AskAction | ContactAction;
 
 /** The parts of a plan slot the reader needs. */
 export interface SlotLike {
@@ -132,12 +145,20 @@ function normalise(text: string) {
 const ACTION_START = new RegExp("^(?:(?:also|then|and)\\s+)?(?:(?:i\\s+(?:need|have|want|must|should)\\s+to|i\\s+have\\s+got\\s+to|i'?ve\\s+got\\s+to|remind\\s+me\\s+to|don'?t\\s+forget\\s+to|please|add|schedule|create|put|set\\s+up)\\s+)?" +
   "(call|phone|ring|email|e-mail|mail|send|text|message|whatsapp|pay|buy|get|meet|meeting|book|finish|complete|review|submit|prepare|write|draft|visit|pick\\s+up|drop|follow[- ]?up|go|check|attend|fix|clean|cook|read|study|update|renew|collect|order|talk|discuss|ask|confirm|share|sign|file|transfer|deposit|walk|gym|workout|exercise|mark|remind|lunch|dinner|breakfast|coffee|appointment|interview|demo|catch\\s+up|sync|a\\s+meeting|the\\s+meeting|a\\s+call|i\\s+finished|i\\s+completed|i\\s+did|done\\s+with|what|what's|whats)\\b", 'i');
 
+const CONTACT_START = /^(?:(?:ok(?:ay)?|so|please|also|and)[,\s]+)*(?:(?:add|save|create|new|make)\s+(?:a\s+)?(?:new\s+)?contact\b|contact\s*:|i\s+(?:just\s+)?met\s+.*\b(?:phone|mobile|number|email|e-mail|works?\s+(?:at|for)|from)\b)/i;
+
 export function splitClauses(text: string) {
   const hard = normalise(text)
     .split(/[.;!?\n]+\s|\s+(?:and then|after that|and also)\s+|\s+then\s+(?=[a-z])/i)
     .map((s) => s.trim()).filter(Boolean);
   const out: string[] = [];
   for (const piece of hard) {
+    // A contact is one sentence ("Ravi from Infosys, phone ..., email ..."): never split it.
+    if (CONTACT_START.test(piece)) {
+      // ...but "and call him tomorrow at 10" after it is a task of its own.
+      out.push(...piece.split(/\s+and\s+(?=(?:call|ring|meet|follow[- ]?up|remind\s+me|schedule|visit|send)\b)/i).map((x) => x.trim()).filter(Boolean));
+      continue;
+    }
     // "X, Y" and "X and Y" are two things only when Y starts like a new thing to do.
     const bits = piece.split(/\s*,\s*|\s+and\s+/i);
     const seps = piece.match(/\s*,\s*|\s+and\s+/gi) ?? [];
@@ -327,6 +348,77 @@ export function matchSlot(what: string, slots: SlotLike[]) {
   return bestScore >= 0.5 ? best : null;
 }
 
+// ---------- contacts ----------
+
+const DIGIT_WORDS: Record<string, string> = { zero: '0', oh: '0', o: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
+
+/** "nine eight seven six five" -> "98765"; "double nine" -> "99". Leaves everything else alone. */
+function spokenDigits(s: string) {
+  return s
+    .replace(/\b(double|triple)\s+(zero|oh|one|two|three|four|five|six|seven|eight|nine|\d)\b/gi, (_m, k: string, d: string) => {
+      const digit = /\d/.test(d) ? d : DIGIT_WORDS[d.toLowerCase()];
+      return digit.repeat(k.toLowerCase() === 'double' ? 2 : 3);
+    })
+    .replace(/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b(?=(?:[\s-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|\d))+)/gi, (w) => DIGIT_WORDS[w.toLowerCase()])
+    .replace(/(\d)[\s-]+(?=(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b)/gi, '$1 ')
+    .replace(/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/gi, (w, _x, i: number, all: string) => (/\d\s*$/.test(all.slice(0, i)) ? DIGIT_WORDS[w.toLowerCase()] : w));
+}
+
+/** Pulls a contact out of what was said. Every field is shown for a check before saving. */
+/** "Ravi dot k at gmail dot com" → "ravi.k@gmail.com". Text that already looks like an email is just tidied. */
+export function spokenEmail(said: string) {
+  return said.trim().toLowerCase()
+    .replace(/\s*\b(?:at the rate|at)\b\s*/g, '@').replace(/\s*\bdot\b\s*/g, '.')
+    .replace(/\s*\bunderscore\b\s*/g, '_').replace(/\s*\b(?:dash|hyphen)\b\s*/g, '-').replace(/\s+/g, '');
+}
+
+export function parseContact(clause: string): ContactAction | null {
+  let s = ' ' + clause.replace(/^(?:(?:ok(?:ay)?|so|please|also|and)[,\s]+)*/i, '') + ' ';
+  s = s.replace(/^\s*(?:(?:add|save|create|new|make)\s+(?:a\s+)?(?:new\s+)?contact|contact\s*:)\s*(?:for|called|named|:)?\s*/i, ' ');
+  s = s.replace(/^\s*i\s+(?:just\s+)?met\s+/i, ' ');
+  const take2 = (re: RegExp): RegExpExecArray | null => {
+    const m = re.exec(s);
+    if (m) s = s.slice(0, m.index) + ' , ' + s.slice(m.index + m[0].length);
+    return m;
+  };
+
+  let email = '';
+  const em = take2(/(?:,?\s*(?:and\s+)?(?:his|her|their)?\s*(?:e-?mail|mail)(?:\s+(?:id|address))?\s*(?:is|:)?\s*)?\b([a-z0-9._%+-]+(?:\s+(?:dot|underscore)\s+[a-z0-9]+)*)\s*(?:@|\bat\b)\s*([a-z0-9-]+(?:\s*(?:\.|\bdot\b)\s*[a-z0-9-]+)+)\b/i);
+  if (em) email = `${em[1]}@${em[2]}`.replace(/\s*\bdot\b\s*/gi, '.').replace(/\s*\bunderscore\b\s*/gi, '_').replace(/\s+/g, '').toLowerCase();
+
+  let phone: string | null = null;
+  const digitsText = spokenDigits(s);
+  const ph = /(?:,?\s*(?:and\s+)?(?:his|her|their)?\s*(?:phone|mobile|cell|number|contact|whatsapp)(?:\s+(?:number|no\.?))?\s*(?:is|:)?\s*)?(\+?\d[\d\s()-]{6,}\d)/i.exec(digitsText);
+  if (ph) {
+    const raw = ph[1];
+    const d = raw.replace(/\D/g, '');
+    if (d.length >= 8 && d.length <= 15) {
+      if (raw.trim().startsWith('+')) phone = `+${d.slice(0, d.length - 10)} ${d.slice(-10, -5)} ${d.slice(-5)}`.replace(/^\+ /, '+');
+      else if (d.length === 12 && d.startsWith('91')) phone = `+91 ${d.slice(2, 7)} ${d.slice(7)}`;
+      else if (d.length === 10) phone = `+91 ${d.slice(0, 5)} ${d.slice(5)}`;
+      else phone = `+91 ${d}`;
+      s = digitsText.slice(0, ph.index) + ' , ' + digitsText.slice(ph.index + ph[0].length);
+    }
+  }
+
+  let notes = '';
+  const nt = take2(/(?:,?\s*(?:and\s+)?)\b((?:we\s+)?met\s+(?:at|in|during)\b.*|(?:he|she|they)\s+(?:is|are|was)\s+interested\s+in\b.*|interested\s+in\b.*|notes?\s*(?:is|are|:)?\s+.*)$/i);
+  if (nt) notes = nt[1].replace(/^notes?\s*(?:is|are|:)?\s+/i, '').trim();
+
+  let company = '';
+  const co = take2(/(?:,?\s*)\b(?:from|works?\s+(?:at|for|in)|working\s+(?:at|for|in)|of\s+company|company\s*(?:is|:)?)\s+([^,]+?)(?=\s*,|\s+and\s+|\s*$)/i);
+  if (co) company = co[1].trim();
+
+  const tidy = (t: string) => t.replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '').trim();
+  let name = tidy(s.split(/\s*,\s*|\s+and\s+|\s+(?:who|he|she|they)\s+/i).map(tidy).find(Boolean) ?? '');
+  name = name.replace(/^(?:mr|mrs|ms|dr|shri|smt)\.?\s+/i, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase())
+    .split(' ').map((w) => (w.length > 1 && w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
+  company = company.split(' ').map((w) => (w.length > 1 && w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
+  if (notes) notes = notes.charAt(0).toUpperCase() + notes.slice(1);
+  if (!name && !phone && !email) return null;
+  return { kind: 'contact', name, phone, company: tidy(company), email, notes: tidy(notes), said: clause };
+}
+
 // ---------- one clause -> one action ----------
 
 const ASK = /^(?:what(?:'s| is| are| do i have)?|whats|read(?: out| me)?|tell me|show(?: me)?|how(?:'s| is| does) my|anything|do i have|am i free|is there anything|any(?:thing)? (?:on|for))\b/i;
@@ -339,6 +431,11 @@ const DONE_PATTERNS = [
 export function parseClause(clause: string, ctx: ReaderContext): VoiceAction | null {
   const now = ctx.now;
   const c = clause.trim().replace(/^(?:ok(?:ay)?|hey|so|and|also|please)[,\s]+/i, '');
+
+  if (CONTACT_START.test(c)) {
+    const contact = parseContact(c);
+    if (contact) return contact;
+  }
 
   if (ASK.test(c) || /\?\s*$/.test(c)) {
     const { date } = findDate({ text: ' ' + c + ' ' }, now);
@@ -375,11 +472,23 @@ export function parseClause(clause: string, ctx: ReaderContext): VoiceAction | n
 /** The built-in reader: what was said -> actions to show for review. */
 export function parseTalk(text: string, ctx: Partial<ReaderContext> = {}): VoiceAction[] {
   const full: ReaderContext = { now: ctx.now ?? new Date(), slots: ctx.slots ?? [] };
-  return splitClauses(text).map((c) => parseClause(c, full)).filter((a): a is VoiceAction => a !== null);
+  const out = splitClauses(text).map((c) => parseClause(c, full)).filter((a): a is VoiceAction => a !== null);
+  // "Add contact Anil ... and call him tomorrow": "him" is Anil.
+  let lastName = '';
+  for (const a of out) {
+    if (a.kind === 'contact') lastName = a.name.split(' ')[0];
+    else if (a.kind === 'add' && lastName) a.text = a.text.replace(/\b(him|her|them)\b/i, lastName);
+  }
+  return out;
 }
 
 /** What would stop an "add" from saving as said. */
 export function problemWith(a: VoiceAction, now = new Date()): string | null {
+  if (a.kind === 'contact') {
+    if (!a.name.trim()) return 'Say or type their name.';
+    if (a.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email)) return "That email doesn't look right.";
+    return null;
+  }
   if (a.kind !== 'add') return null;
   if (!a.text.trim()) return 'Say or type what it is.';
   const today = localDateStr(now);

@@ -52,3 +52,12 @@ test('the digital card QR code is a square grid, and handles names in any langua
   assert.ok(m.every((row) => row.length === m.length));
   assert.equal(m[0][0], true, 'finder pattern corner');
 });
+
+test('a task said by voice is linked to the contact it names', async () => {
+  const { contactFor } = await import('../src/logic/contacts.ts');
+  const people = [{ id: 'a', name: 'Ravi Kumar' }, { id: 'b', name: 'Ravi Shankar' }, { id: 'c', name: 'Anil' }] as any;
+  assert.equal(contactFor('Call Ravi Kumar', people), 'a');
+  assert.equal(contactFor('Call Ravi', people), null); // two Ravis: don't guess
+  assert.equal(contactFor('Meeting with Anil on Friday', people), 'c');
+  assert.equal(contactFor('Buy groceries', people), null);
+});

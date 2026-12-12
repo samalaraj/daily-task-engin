@@ -1,4 +1,4 @@
-// The small AI in the browser, the same as SamalaCare's: Gemma 3 1B running on this computer's
+// The Light AI in the browser, the same as SamalaCare's: Gemma 3 1B running on this computer's
 // graphics chip (WebGPU), through Google's MediaPipe GenAI. Downloaded once from the PlanAhead
 // server and kept in the browser's storage, so it works with no internet afterwards.
 // Nothing you say leaves the computer.
@@ -22,7 +22,7 @@ export function makeWebAi(server: string): OnDeviceAi | undefined {
     if (!loading) {
       loading = (async () => {
         const res = await cached();
-        if (!res?.body) throw new Error('The small AI is not downloaded yet.');
+        if (!res?.body) throw new Error('The Light AI is not downloaded yet.');
         const { FilesetResolver, LlmInference } = await import('@mediapipe/tasks-genai');
         const files = await FilesetResolver.forGenAiTasks('/mediapipe-genai');
         return (await LlmInference.createFromOptions(files, {
@@ -44,10 +44,10 @@ export function makeWebAi(server: string): OnDeviceAi | undefined {
       const gpu = (navigator as unknown as { gpu?: Gpu }).gpu;
       const adapter = gpu ? await gpu.requestAdapter().catch(() => null) : null;
       if (!adapter)
-        return { ok: false, reason: 'This browser cannot run the small AI (it needs WebGPU, in Chrome or Edge on a computer). Talk still works: it is understood by the built-in reader.' };
+        return { ok: false, reason: 'This browser cannot run the Light AI (it needs WebGPU, in Chrome or Edge on a computer). Talk still works: it is understood by the built-in reader.' };
       const est = await navigator.storage?.estimate?.().catch(() => undefined);
       if (est?.quota !== undefined && est.quota - (est.usage ?? 0) < 1.2e9)
-        return { ok: false, reason: 'There is not enough free space in this browser for the small AI (it needs about 1 GB). Talk still works with the built-in reader.' };
+        return { ok: false, reason: 'There is not enough free space in this browser for the Light AI (it needs about 1 GB). Talk still works with the built-in reader.' };
       return { ok: true };
     },
     async status() {
@@ -59,7 +59,7 @@ export function makeWebAi(server: string): OnDeviceAi | undefined {
       try {
         await navigator.storage?.persist?.().catch(() => false);
         const res = await fetch(url);
-        if (!res.ok || !res.body) throw new Error('The AI file is not on the server yet. See "The small AI model" in the deployment guide.');
+        if (!res.ok || !res.body) throw new Error('The AI file is not on the server yet. See "The Light AI model for Talk" in the deployment guide.');
         const total = Number(res.headers.get('content-length') ?? 0);
         const [forCache, forCount] = res.body.tee();
         const saving = (await caches.open(CACHE)).put(url, new Response(forCache, { headers: res.headers }));

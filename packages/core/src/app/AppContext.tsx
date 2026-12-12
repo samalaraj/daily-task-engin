@@ -28,7 +28,12 @@ export interface SyncState {
 }
 const NO_SYNC: SyncState = { available: false, connected: false, busy: false, hasSynced: false, lastSyncedAt: null, pending: 0 };
 
-export type Tab = 'create' | 'plan' | 'today' | 'contacts' | 'settings';
+export type Tab = 'create' | 'plan' | 'today' | 'contacts' | 'settings' | 'talk';
+
+const SETTINGS_KEY = 'planahead.voice';
+/** Choices kept on this device only. */
+export interface DeviceSettings { readAloud: boolean; aiEnabled: boolean }
+const DEFAULT_SETTINGS: DeviceSettings = { readAloud: true, aiEnabled: true };
 export interface ToastAction { label: string; onPress(): void }
 export interface Toast { text: string; action?: ToastAction }
 
@@ -56,6 +61,11 @@ interface AppState {
   sync: SyncState;
   /** Try to reach the sync service again now. */
   syncNow(): void;
+  /** Opens Talk; closeTalk goes back to the tab you were on. */
+  openTalk(): void;
+  closeTalk(): void;
+  settings: DeviceSettings;
+  setSetting<K extends keyof DeviceSettings>(k: K, v: DeviceSettings[K]): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -94,6 +104,8 @@ export function AppProvider({ services, children }: { services: PlatformServices
   const [version, setVersion] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [planDate, setPlanDate] = useState<string | null>(null);
+  const [settings, setSettings] = useState<DeviceSettings>(DEFAULT_SETTINGS);
+  const lastTab = useRef<Tab>('today');
   const [sync, setSync] = useState<SyncState>(NO_SYNC);
   const dbRef = useRef<AbstractPowerSyncDatabase | null>(null);
   const connectRef = useRef<() => void>(() => undefined);
@@ -124,6 +136,7 @@ export function AppProvider({ services, children }: { services: PlatformServices
       const url = saved || services.defaultServerUrl;
       if (saved) setServer(saved);
       tokenRef.current = await services.storage.get(TOKEN_KEY);
+      try { const s = await services.storage.get(SETTINGS_KEY); if (s) setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(s) }); } catch { /* keep defaults */ }
       if (tokenRef.current) {
         try {
           const m = await new Api(url, () => tokenRef.current).me();
@@ -220,6 +233,12 @@ export function AppProvider({ services, children }: { services: PlatformServices
     planDate,
     openPlan(date) { setPlanDate(date); setTab('plan'); setToast(null); },
     syncNow() { connectRef.current(); },
+    settings,
+    openTalk() { if (tab !== 'talk') lastTab.current = tab; services.speech?.stopSaying(); setTab('talk'); },
+    closeTalk() { services.speech?.stopSaying(); setTab(lastTab.current); },
+    setSetting(k, v) {
+      setSettings((s) => { const n = { ...s, [k]: v }; services.storage.set(SETTINGS_KEY, JSON.stringify(n)).catch(() => undefined); return n; });
+    },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

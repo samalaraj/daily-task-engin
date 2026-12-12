@@ -1,5 +1,5 @@
 // Talk on the phone: speech to text (expo-speech-recognition), reading aloud (expo-speech), and
-// the small AI (Gemma 3 1B via the planahead-ai module). The same as SamalaCare's phone app.
+// The Light AI (Gemma 3 1B via the planahead-ai module). The same as SamalaCare's phone app.
 import { Platform } from 'react-native';
 import * as Speech from 'expo-speech';
 import * as Network from 'expo-network';
@@ -105,10 +105,10 @@ export function makePhoneAi(): OnDeviceAi {
   const ai = PlanAheadAi;
   if (!ai) {
     // Show the card anyway, so a missing AI part is visible rather than silently hidden.
-    const missing = async () => { throw new Error('The small AI is not available in this version of the app.'); };
+    const missing = async () => { throw new Error('The Light AI is not available in this version of the app.'); };
     return {
       downloadLabel: 'about 550 MB',
-      async supported() { return { ok: false, ramGb: 0, reason: 'The small AI part did not load in this version of the app (code: no-module). Talk still works with the built-in reader.' }; },
+      async supported() { return { ok: false, ramGb: 0, reason: 'The Light AI part did not load in this version of the app (code: no-module). Talk still works with the built-in reader.' }; },
       async status() { return 'missing'; },
       download: missing, remove: missing, generate: missing,
     };
@@ -119,11 +119,11 @@ export function makePhoneAi(): OnDeviceAi {
     async supported() {
       let info: ReturnType<typeof ai.deviceInfo>;
       try { info = ai.deviceInfo(); } catch (e) {
-        return { ok: false, ramGb: 0, reason: `The small AI could not start on this phone (${e instanceof Error ? e.message : 'unknown'}).` };
+        return { ok: false, ramGb: 0, reason: `The Light AI could not start on this phone (${e instanceof Error ? e.message : 'unknown'}).` };
       }
       return info.supported
         ? { ok: true, ramGb: info.ramGb }
-        : { ok: false, ramGb: info.ramGb, reason: `This phone has about ${Math.round(info.ramGb)} GB of memory. The small AI needs about 6 GB. Talk still works: it is understood by the built-in reader.` };
+        : { ok: false, ramGb: info.ramGb, reason: `This phone has about ${Math.round(info.ramGb)} GB of memory. The Light AI needs about 6 GB. Talk still works: it is understood by the built-in reader.` };
     },
     async status() {
       if (downloading) return 'downloading';
@@ -143,7 +143,7 @@ export function makePhoneAi(): OnDeviceAi {
         const res = await dl.downloadAsync();
         if (!res || res.status !== 200) {
           await FileSystem.deleteAsync(tmp, { idempotent: true });
-          throw new Error('The AI file is not on the server yet. See "The small AI model" in the deployment guide.');
+          throw new Error('The AI file is not on the server yet. See "The Light AI model for Talk" in the deployment guide.');
         }
         await FileSystem.moveAsync({ from: tmp, to: MODEL_FILE });
       } finally {

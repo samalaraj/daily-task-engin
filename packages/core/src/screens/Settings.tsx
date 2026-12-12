@@ -5,7 +5,7 @@ import type { Me } from '../data/api';
 import { isValidTime } from '../logic/dates';
 import { myCardVCard } from '../logic/contacts';
 import { time12 } from '../logic/engine';
-import { PhoneField } from '../ui/forms';
+import { PhoneField, VoiceField } from '../ui/forms';
 import { QrCode } from '../ui/QrCode';
 import { colors } from '../theme';
 import { Button, Card, Chip, Chips, Field, Row, SectionTitle, T } from '../ui/kit';
@@ -73,7 +73,7 @@ export function Settings() {
     <>
       <Card>
         <SectionTitle>You</SectionTitle>
-        <Field label="Name" value={f.name} onChangeText={set('name')} />
+        <VoiceField label="Name" value={f.name} onChangeText={set('name')} />
         <PhoneField label="Phone (shown on your card)" value={f.phone ?? null} onChange={(v) => setF({ ...f, phone: v })} />
         <T small mut>Logged in with {me!.phone ?? me!.email}</T>
       </Card>
@@ -107,9 +107,9 @@ export function Settings() {
       <Card>
         <SectionTitle>My digital card</SectionTitle>
         <T small mut>Share your details at a conference without a visiting card: they scan the QR code and you're saved straight into their Contacts. Uses your name and phone above.</T>
-        <Field label="Company" value={f.card_company ?? ''} onChangeText={set('card_company')} />
-        <Field label="Title" value={f.card_title ?? ''} onChangeText={set('card_title')} />
-        <Field label="Email on card" value={f.card_email ?? ''} onChangeText={set('card_email')} autoCapitalize="none" />
+        <VoiceField label="Company" value={f.card_company ?? ''} onChangeText={set('card_company')} />
+        <VoiceField label="Title" value={f.card_title ?? ''} onChangeText={set('card_title')} />
+        <VoiceField label="Email on card" value={f.card_email ?? ''} onChangeText={set('card_email')} autoCapitalize="none" keyboardType="email-address" />
         <Field label="LinkedIn (optional)" value={f.card_linkedin ?? ''} onChangeText={set('card_linkedin')} autoCapitalize="none" placeholder="linkedin.com/in/yourname" />
         <Button variant="secondary" label={showQr ? 'Hide my QR code' : 'Show my QR code'} onPress={() => setShowQr(!showQr)} testID="show-qr" />
         {showQr ? (
@@ -123,6 +123,7 @@ export function Settings() {
           </View>
         ) : null}
       </Card>
+      <VoiceCard />
       {err ? <T small bold style={{ color: colors.bad }}>{err}</T> : null}
       <Button label="Save settings" onPress={() => save()} busy={busy} testID="save-settings" />
       <Button variant="secondary" label="Sign out" onPress={signOut} />
@@ -149,6 +150,57 @@ function InstallCard() {
       <SectionTitle>Install PlanAhead</SectionTitle>
       <T small mut>{tip}</T>
       {state === 'available' ? <Button label="Install app" onPress={() => inst.prompt()} /> : null}
+    </Card>
+  );
+}
+
+/** Talk's settings: reading answers aloud, and the Light AI on this device (same card as SamalaCare). */
+function VoiceCard() {
+  const { services, settings, setSetting, serverUrl } = useApp();
+  const ai = services.ai;
+  const [state, setState] = useState<'checking' | 'missing' | 'downloading' | 'ready' | 'unsupported'>('checking');
+  const [reason, setReason] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    if (!ai) return;
+    ai.supported().then((s) => {
+      if (!s.ok) { setState('unsupported'); setReason(s.reason ?? null); return; }
+      return ai.status().then(setState);
+    }).catch((e) => { setState('unsupported'); setReason((e as Error).message); });
+  }, [ai]);
+  const download = async () => {
+    if (!ai) return;
+    setReason(null);
+    setState('downloading');
+    try { await ai.download(serverUrl, setProgress); setState('ready'); setSetting('aiEnabled', true); }
+    catch (e) { setState('missing'); setReason(e instanceof Error ? e.message : 'Download failed. Please try again.'); }
+  };
+  const remove = async () => { await ai?.remove(); setState('missing'); };
+  const where = services.platform === 'web' ? 'in this browser' : 'on this phone';
+  return (
+    <Card testID="voice-card">
+      <SectionTitle>Talk</SectionTitle>
+      <Chips><Chip testID="read-aloud" label="Read answers aloud" on={settings.readAloud} onPress={() => setSetting('readAloud', !settings.readAloud)} /></Chips>
+      <T small bold>{`Light AI ${where}`}</T>
+      {!ai || state === 'unsupported' ? (
+        <T small mut>{reason ?? `The Light AI can't run ${where}. Talk still works: it is understood by the built-in reader.`}</T>
+      ) : state === 'checking' ? <T small mut>Checking…</T>
+      : state === 'missing' ? (
+        <>
+          <T small mut>{services.platform === 'web'
+            ? `Talk understands you better with Google's Gemma AI running on this computer. Download it once (${ai.downloadLabel}); it stays in this browser and then works with no internet. Nothing you say leaves the computer.`
+            : `Talk understands you better with Google's Gemma AI running on this phone. Download it once over Wi-Fi (${ai.downloadLabel}); then it works with no internet. Nothing you say leaves the phone.`}</T>
+          <Button testID="ai-download" variant="secondary" label={services.platform === 'web' ? 'Download the Light AI' : 'Download on Wi-Fi'} onPress={download} />
+        </>
+      ) : state === 'downloading' ? <T small>{`Downloading… ${Math.round(progress * 100)}%`}</T>
+      : (
+        <>
+          <Chips><Chip testID="ai-enabled" label="Use the Light AI for Talk" on={settings.aiEnabled} onPress={() => setSetting('aiEnabled', !settings.aiEnabled)} /></Chips>
+          <Button small variant="danger" label="Remove the Light AI" onPress={remove} />
+        </>
+      )}
+      {reason && state === 'missing' ? <T small bold style={{ color: colors.bad }}>{reason}</T> : null}
+      <T small mut>If the Light AI is slow or unsure, Talk uses the built-in reader instead, and you always check before anything is saved.</T>
     </Card>
   );
 }

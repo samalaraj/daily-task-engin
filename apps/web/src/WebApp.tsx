@@ -4,6 +4,8 @@ import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import { PowerSyncDatabase } from '@powersync/web';
 import { AppSchema, PlanAheadApp, type PlatformServices } from '@planahead/core';
+import { makeWebAi } from './webAi';
+import { webSpeech } from './webSpeech';
 
 // Browser versions of the few platform pieces. Everything else is shared with the phone app.
 
@@ -64,32 +66,6 @@ async function readText(image: string): Promise<string> {
   const T = await tesseract;
   const { data } = await T.recognize(image, 'eng');
   return data.text ?? '';
-}
-
-/** Speech to text with the browser's own recognition (Chrome, Edge, Safari). */
-function browserSpeech(): PlatformServices['speech'] {
-  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-  return {
-    async available() { return !!SR; },
-    async start(h) {
-      const r = new SR();
-      r.continuous = false;
-      r.interimResults = true;
-      r.lang = navigator.language || 'en-IN';
-      r.onresult = (e: any) => {
-        let text = '';
-        let final = false;
-        for (let i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; final = e.results[i].isFinal; }
-        if (final) h.onFinal(text); else h.onPartial?.(text);
-      };
-      r.onerror = (e: any) => h.onError?.(String(e.error ?? 'error'));
-      r.onend = () => h.onEnd?.();
-      r.start();
-      return () => { try { r.stop(); } catch { /* already stopped */ } };
-    },
-    say(text) { window.speechSynthesis?.speak(new SpeechSynthesisUtterance(text)); },
-    stopSaying() { window.speechSynthesis?.cancel(); },
-  };
 }
 
 /** "Install app": Android/desktop Chrome give a real prompt; iPhone needs Share → Add to Home Screen. */
@@ -188,7 +164,8 @@ function makeServices(): PlatformServices {
     saveFile,
     pickCardPhoto,
     readText,
-    speech: browserSpeech(),
+    speech: webSpeech,
+    ai: makeWebAi(server),
     install: installer(),
     onForeground(handler) {
       const f = () => { if (document.visibilityState === 'visible') handler(); };

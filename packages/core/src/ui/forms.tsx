@@ -5,6 +5,7 @@ import type { Contact } from '../data/api';
 import { isValidDate, niceDate, today } from '../logic/dates';
 import { COUNTRY_CODES, formatLocalNumber, joinPhone, splitPhone } from '../logic/contacts';
 import { addDays, time12 } from '../logic/engine';
+import { spokenEmail } from '../logic/voice';
 import { colors } from '../theme';
 import { Button, Chip, Chips, Field, Row, T } from './kit';
 
@@ -46,7 +47,7 @@ export function VoiceField({ value, onChangeText, label, ...p }: TextInputProps 
       {label ? <T small bold mut style={{ marginBottom: 5 }}>{label}</T> : null}
       <Row style={{ alignItems: 'flex-end', gap: 8 }}>
         <View style={{ flex: 1 }}><Field value={value} onChangeText={onChangeText} {...p} /></View>
-        <MicButton onText={(t) => onChangeText(t)} testID={p.testID ? `${p.testID}-mic` : undefined} />
+        <MicButton onText={(t, final) => onChangeText(final && p.keyboardType === 'email-address' ? spokenEmail(t) : t)} testID={p.testID ? `${p.testID}-mic` : undefined} />
       </Row>
     </View>
   );
@@ -84,7 +85,7 @@ export function PhoneField({ label, value, onChange, testID }: { label?: string;
             onChangeText={(t) => { setNum(t); emit(cc, t); }}
             onBlur={() => { const f = formatLocalNumber(num); if (f !== num) { setNum(f); emit(cc, f); } }} />
         </View>
-        <MicButton onText={(t, final) => { const n = final ? formatLocalNumber(t) : t; setNum(n); emit(cc, n); }} />
+        <MicButton onText={(t, final) => { const n = final ? formatLocalNumber(t) : t; setNum(n); emit(cc, n); }} testID={testID ? `${testID}-mic` : undefined} />
       </Row>
       {picking ? (
         <View style={{ gap: 6, marginBottom: 8 }}>
@@ -161,8 +162,9 @@ export function ContactPicker({ value, onChange, contacts }: { value: string | n
   const matches = t ? contacts.filter((c) => `${c.name} ${c.company ?? ''} ${c.phone ?? ''}`.toLowerCase().includes(t)).slice(0, 6) : [];
   return (
     <View>
-      <Field placeholder={contacts.length ? 'Who is it with? Type a name (optional)' : 'No contacts yet. Add one with the Contact button above.'}
-        value={q} onChangeText={setQ} editable={contacts.length > 0} testID="contact-search" />
+      {contacts.length
+        ? <VoiceField placeholder="Who is it with? Say or type a name (optional)" value={q} onChangeText={setQ} testID="contact-search" />
+        : <Field placeholder="No contacts yet. Add one with the Contact button above." value={q} onChangeText={setQ} editable={false} testID="contact-search" />}
       {matches.length ? <Chips>{matches.map((c) => <Chip key={c.id} label={c.name} onPress={() => { onChange(c.id); setQ(''); }} />)}</Chips> : null}
       {t && !matches.length ? <T small mut>No contact matches “{q}”.</T> : null}
     </View>

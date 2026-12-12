@@ -1,5 +1,5 @@
 // Routing for Talk, the same way SamalaCare does it:
-//   1. The small AI on the device (Gemma 3 1B), when it is downloaded and switched on.
+//   1. The Light AI on the device (Gemma 3 1B), when it is downloaded and switched on.
 //   2. Otherwise, or if the AI is slow, unsure or drifts from what was clearly said: the
 //      built-in reader (logic/voice.ts), which always works and gives the same answer every time.
 // Either way, nothing leaves the device, and every action is shown for a check before saving.
@@ -29,6 +29,7 @@ Actions:
   "at 3" with no am/pm means 15:00. type "meeting" for meetings, appointments, lunch with someone; "followup" for follow ups.
 - {"kind":"done","slot_id":"<id from today's plan>"} when they say they finished something in today's plan.
 - {"kind":"ask","what":"day"|"next","date":"YYYY-MM-DD"} for questions like "what's on tomorrow?" or "what's next?".
+- {"kind":"contact","name":"...","phone":"digits or empty","company":"...","email":"...","notes":"..."} when they add a person they met (a contact). Spoken digits become digits; "at" and "dot" in an email become "@" and ".".
 
 Rules: one action for each separate thing. Use the exact times and days they said. Never invent anything. The text is a short name, without the date, time or priority words.
 
@@ -65,6 +66,13 @@ export function parseAiReply(reply: string, said: string, ctx: ReaderContext): V
       const slot = ctx.slots.find((s) => String(s.id) === String(x.slot_id) && s.origin !== 'calendar');
       if (!slot) return null; // an id that isn't in the plan: don't trust this answer
       out.push({ kind: 'done', slotId: slot.id, slotText: slot.text, text: slot.text, said });
+    } else if (x.kind === 'contact') {
+      const name = String(x.name ?? '').trim().slice(0, 80);
+      if (!name) continue;
+      const d = String(x.phone ?? '').replace(/\D/g, '');
+      const phone = d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : d.length === 12 && d.startsWith('91') ? `+91 ${d.slice(2, 7)} ${d.slice(7)}` : d.length >= 8 ? `+${d}` : null;
+      const email = String(x.email ?? '').trim().toLowerCase().replace(/\s+/g, '');
+      out.push({ kind: 'contact', name, phone, company: String(x.company ?? '').trim(), email: /^[^@]+@[^@]+\.[^@]+$/.test(email) ? email : '', notes: String(x.notes ?? '').trim(), said });
     } else if (x.kind === 'add') {
       const text = String(x.text ?? '').trim().slice(0, 80);
       if (!text) continue;
@@ -87,7 +95,7 @@ export function parseAiReply(reply: string, said: string, ctx: ReaderContext): V
 }
 
 /**
- * The small AI must agree with the reader on what was clearly said: every time and day the
+ * the Light AI must agree with the reader on what was clearly said: every time and day the
  * reader found, every item it matched as done, and no day in the past. Otherwise the reader wins.
  */
 export function aiAgreesWithReader(ai: VoiceAction[], reader: VoiceAction[], now: Date) {
@@ -101,6 +109,10 @@ export function aiAgreesWithReader(ai: VoiceAction[], reader: VoiceAction[], now
       if (!ai.some((a) => a.kind === 'add' && a.date === r.date)) return false;
     } else if (r.kind === 'done' && r.slotId) {
       if (!ai.some((a) => a.kind === 'done' && a.slotId === r.slotId)) return false;
+    } else if (r.kind === 'contact') {
+      const digits = (p: string | null) => (p ?? '').replace(/\D/g, '').slice(-10);
+      const ok = ai.some((a) => a.kind === 'contact' && (!r.phone || digits(a.phone) === digits(r.phone)) && (!r.email || a.email === r.email));
+      if (!ok) return false;
     } else if (r.kind === 'ask') {
       if (!ai.some((a) => a.kind === 'ask' && a.date === r.date)) return false;
     }
@@ -108,7 +120,7 @@ export function aiAgreesWithReader(ai: VoiceAction[], reader: VoiceAction[], now
   return true;
 }
 
-/** How long the small AI took for each answer since the app started (shown in Settings). */
+/** How long the Light AI took for each answer since the app started (shown in Settings). */
 export const aiTimings: number[] = [];
 
 export async function interpretTalk(text: string, ctx: ReaderContext, ai?: OnDeviceAi | null, timeoutMs = 15000): Promise<Interpretation> {

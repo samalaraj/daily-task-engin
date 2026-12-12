@@ -6,6 +6,7 @@ import { isValidDate, isValidTime, niceDate, today } from '../logic/dates';
 import { addDays, time12, timeToMin } from '../logic/engine';
 import { colors } from '../theme';
 import { Button, Card, Chip, Chips, Field, Row, SectionTitle, T } from '../ui/kit';
+import { VoiceField } from '../ui/forms';
 import { SlotRow, useSlotContacts } from './Plan';
 
 const OUTCOMES: Array<[OutcomeRequest['outcome'], string]> = [
@@ -90,7 +91,7 @@ function OutcomePanel({ slot }: { slot: Slot }) {
       {slot.status !== 'scheduled' ? (
         <T small mut>Picking a different outcome replaces the current one, and removes what it made (a retry later today, or a follow-up), unless that has already moved on.</T>
       ) : null}
-      <Field placeholder="Note first (optional), e.g. travelling, call after 3 pm" value={comment} onChangeText={setComment} testID="outcome-note" />
+      <VoiceField placeholder="Note first (optional), e.g. travelling, call after 3 pm" value={comment} onChangeText={setComment} testID="outcome-note" />
       <Chips>{OUTCOMES.map(([o, l]) => <Chip key={o} label={l} on={pick === o} onPress={() => setPick(o)} testID={`outcome-${o}`} />)}</Chips>
       {needsDate ? (
         <Row>

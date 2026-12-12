@@ -124,3 +124,13 @@ export function ageTier(createdAt: string, now = Date.now()): { tier: 0 | 1 | 2 
   if (days >= 3) return { tier: 1, label: 'aging', days };
   return { tier: 0, label: null, days };
 }
+
+/** The contact a task is about: "Call Ravi Kumar" → Ravi Kumar. A first name counts only when one contact has it. */
+export function contactFor(text: string, contacts: Contact[]): string | null {
+  const words = ` ${text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ')} `;
+  const has = (n: string) => n.length > 2 && words.includes(` ${n} `);
+  const full = contacts.find((c) => has(c.name.toLowerCase().trim().replace(/\s+/g, ' ')));
+  if (full) return full.id;
+  const byFirst = contacts.filter((c) => has((c.name.trim().split(/\s+/)[0] ?? '').toLowerCase()));
+  return byFirst.length === 1 ? byFirst[0].id : null;
+}
