@@ -112,6 +112,43 @@ jobs:
           cat ${{ runner.temp }}/api.log | tail -100
           docker logs powersync 2>&1 | tail -100
 
+  migrate:
+    name: Move from Render (SQLite to PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: planahead
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: planahead
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U planahead" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: dotnet build server/api/PlanAhead.Api.csproj -c Release
+      - name: Start the API on a fresh database
+        env:
+          ConnectionStrings__Main: Host=localhost;Database=planahead;Username=planahead;Password=ci-password
+          App__KeyPath: ${{ runner.temp }}/keys/vapid.json
+          App__SyncKeyPath: ${{ runner.temp }}/keys/sync-signing-key.json
+          ASPNETCORE_URLS: http://localhost:5080
+        run: |
+          nohup dotnet server/api/bin/Release/net10.0/PlanAhead.Api.dll > ${{ runner.temp }}/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5080/api/health && break; sleep 2; done
+      - name: Old server -> import script -> PostgreSQL -> log in on the new API
+        run: API_URL=http://localhost:5080 PG_URL=postgresql://planahead:ci-password@localhost:5432/planahead node --test server/tests/migrate.test.mjs
+      - name: API log
+        if: always()
+        run: tail -100 ${{ runner.temp }}/api.log
+
   images:
     name: Server images build
     runs-on: ubuntu-latest
