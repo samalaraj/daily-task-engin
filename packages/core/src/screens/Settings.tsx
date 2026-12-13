@@ -5,7 +5,7 @@ import type { Me } from '../data/api';
 import { isValidTime } from '../logic/dates';
 import { myCardVCard } from '../logic/contacts';
 import { time12 } from '../logic/engine';
-import { PhoneField, VoiceField } from '../ui/forms';
+import { PhoneField } from '../ui/forms';
 import { QrCode } from '../ui/QrCode';
 import { colors } from '../theme';
 import { Button, Card, Chip, Chips, Field, Row, SectionTitle, T } from '../ui/kit';
@@ -73,7 +73,7 @@ export function Settings() {
     <>
       <Card>
         <SectionTitle>You</SectionTitle>
-        <VoiceField label="Name" value={f.name} onChangeText={set('name')} />
+        <Field label="Name" value={f.name} onChangeText={set('name')} />
         <PhoneField label="Phone (shown on your card)" value={f.phone ?? null} onChange={(v) => setF({ ...f, phone: v })} />
         <T small mut>Logged in with {me!.phone ?? me!.email}</T>
       </Card>
@@ -107,9 +107,9 @@ export function Settings() {
       <Card>
         <SectionTitle>My digital card</SectionTitle>
         <T small mut>Share your details at a conference without a visiting card: they scan the QR code and you're saved straight into their Contacts. Uses your name and phone above.</T>
-        <VoiceField label="Company" value={f.card_company ?? ''} onChangeText={set('card_company')} />
-        <VoiceField label="Title" value={f.card_title ?? ''} onChangeText={set('card_title')} />
-        <VoiceField label="Email on card" value={f.card_email ?? ''} onChangeText={set('card_email')} autoCapitalize="none" keyboardType="email-address" />
+        <Field label="Company" value={f.card_company ?? ''} onChangeText={set('card_company')} />
+        <Field label="Title" value={f.card_title ?? ''} onChangeText={set('card_title')} />
+        <Field label="Email on card" value={f.card_email ?? ''} onChangeText={set('card_email')} autoCapitalize="none" keyboardType="email-address" />
         <Field label="LinkedIn (optional)" value={f.card_linkedin ?? ''} onChangeText={set('card_linkedin')} autoCapitalize="none" placeholder="linkedin.com/in/yourname" />
         <Button variant="secondary" label={showQr ? 'Hide my QR code' : 'Show my QR code'} onPress={() => setShowQr(!showQr)} testID="show-qr" />
         {showQr ? (

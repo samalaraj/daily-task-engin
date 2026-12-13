@@ -182,3 +182,25 @@ test('the AI can add a contact, but must keep the number that was said', async (
   assert.equal(r2.by, 'reader');
   assert.equal((r2.actions[0] as any).phone, '+91 98765 43210');
 });
+
+// ---------- one sentence fills a whole form ----------
+
+test('the contact form is filled from one sentence, with or without commas', () => {
+  const a = R.contactFromSpeech('Ravi Kumar Infosys 9876543210 ravi at infosys dot com', now).contact!;
+  assert.deepEqual([a.name, a.company, a.phone, a.email], ['Ravi Kumar', 'Infosys', '+91 98765 43210', 'ravi@infosys.com']);
+  const b = R.contactFromSpeech('Ravi Kumar, Infosys, 98765 43210, met at AgriTech Expo', now).contact!;
+  assert.deepEqual([b.name, b.company, b.notes], ['Ravi Kumar', 'Infosys', 'Met at AgriTech Expo']);
+  const c = R.contactFromSpeech('name is Priya Sharma company Tata Steel mobile 98765 12345', now).contact!;
+  assert.deepEqual([c.name, c.company, c.phone], ['Priya Sharma', 'Tata Steel', '+91 98765 12345']);
+});
+
+test('a follow-up said with the contact comes along', () => {
+  const r = R.contactFromSpeech('Suresh Reddy, he works at Tata Steel, his number is 98765 43210 and follow up with him next Monday', now);
+  assert.deepEqual([r.contact!.name, r.contact!.company], ['Suresh Reddy', 'Tata Steel']);
+  assert.deepEqual([r.task!.type, r.task!.text, r.task!.date], ['followup', 'Follow up with Suresh', '2026-12-14']);
+});
+
+test('the task form is filled from one sentence', () => {
+  const a = R.itemFromSpeech('Meet Suresh about the quote tomorrow from 3 to 4 pm, urgent', now)!;
+  assert.deepEqual([a.text, a.date, a.from, a.to, a.priority], ['Meet Suresh about the quote', '2026-12-12', '15:00', '16:00', 1]);
+});

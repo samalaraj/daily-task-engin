@@ -376,6 +376,7 @@ export function parseContact(clause: string): ContactAction | null {
   let s = ' ' + clause.replace(/^(?:(?:ok(?:ay)?|so|please|also|and)[,\s]+)*/i, '') + ' ';
   s = s.replace(/^\s*(?:(?:add|save|create|new|make)\s+(?:a\s+)?(?:new\s+)?contact|contact\s*:)\s*(?:for|called|named|:)?\s*/i, ' ');
   s = s.replace(/^\s*i\s+(?:just\s+)?met\s+/i, ' ');
+  s = s.replace(/^\s*(?:(?:his|her|their|the)\s+)?(?:full\s+)?name\s*(?:is|:)?\s+/i, ' ');
   const take2 = (re: RegExp): RegExpExecArray | null => {
     const m = re.exec(s);
     if (m) s = s.slice(0, m.index) + ' , ' + s.slice(m.index + m[0].length);
@@ -410,7 +411,16 @@ export function parseContact(clause: string): ContactAction | null {
   if (co) company = co[1].trim();
 
   const tidy = (t: string) => t.replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '').trim();
-  let name = tidy(s.split(/\s*,\s*|\s+and\s+|\s+(?:who|he|she|they)\s+/i).map(tidy).find(Boolean) ?? '');
+  const parts = s.split(/\s*,\s*|\s+and\s+|\s+(?:who|he|she|they)\s+/i).map(tidy).filter(Boolean);
+  let name = parts[0] ?? '';
+  // "Ravi Kumar, Infosys, 98765 43210": the short part after the name is the company.
+  if (!company && parts[1] && parts[1].split(' ').length <= 4 && !/\d/.test(parts[1])) company = parts[1];
+  // Speech often comes with no commas at all: "Ravi Kumar Infosys". Two words are the name, the rest the company.
+  else if (!company && parts.length === 1 && name.split(' ').length >= 3 && !/^(?:mr|mrs|ms|dr|shri|smt)\b/i.test(name)) {
+    const w = name.split(' ');
+    company = w.slice(2).join(' ');
+    name = w.slice(0, 2).join(' ');
+  }
   name = name.replace(/^(?:mr|mrs|ms|dr|shri|smt)\.?\s+/i, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase())
     .split(' ').map((w) => (w.length > 1 && w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
   company = company.split(' ').map((w) => (w.length > 1 && w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
@@ -514,4 +524,23 @@ export function describePlan(slots: SlotLike[], ask: Pick<AskAction, 'what' | 'd
   out += list.length ? `: ${list.join(', ')}${open.length > 6 ? `, and ${open.length - 6} more` : ''}.` : '.';
   if (doneN) out += ` ${doneN} already done.`;
   return out;
+}
+
+// ---------- one sentence fills a whole form ----------
+
+/**
+ * For the contact form: "Ravi Kumar from Infosys, 98765 43210, met at the Expo, and call him tomorrow
+ * at 11" → the contact, plus the call to save with it (if one was said).
+ */
+export function contactFromSpeech(text: string, now = new Date()): { contact: ContactAction | null; task: AddAction | null } {
+  const said = /^\s*(?:(?:add|save|create|new|make)\s+(?:a\s+)?(?:new\s+)?contact\b|contact\s*:|i\s+(?:just\s+)?met\b)/i.test(text) ? text : `Add contact ${text}`;
+  const acts = parseTalk(said, { now });
+  const contact = (acts.find((a) => a.kind === 'contact') as ContactAction | undefined) ?? null;
+  const task = (acts.find((a) => a.kind === 'add') as AddAction | undefined) ?? null;
+  return { contact: contact ? { ...contact, said: text } : null, task };
+}
+
+/** For the task / meeting / follow-up form: the first thing said, with its day, time and priority. */
+export function itemFromSpeech(text: string, now = new Date()): AddAction | null {
+  return (parseTalk(text, { now }).find((a) => a.kind === 'add') as AddAction | undefined) ?? null;
 }

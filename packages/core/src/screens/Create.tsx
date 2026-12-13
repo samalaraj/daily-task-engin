@@ -1,34 +1,50 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { useApp, useLoad } from '../app/AppContext';
+import { useApp, useLoad, useVoiceTarget } from '../app/AppContext';
 import type { Contact, InboxItem } from '../data/api';
 import { isValidDate, isValidTime, niceDate, today } from '../logic/dates';
 import { ageTier } from '../logic/contacts';
 import { addDays, time12, timeToMin, type ItemType } from '../logic/engine';
 import { colors } from '../theme';
-import { ContactPicker, VoiceField } from '../ui/forms';
+import { ContactPicker } from '../ui/forms';
+import { contactFor } from '../logic/contacts';
+import { itemFromSpeech } from '../logic/voice';
 import { Badge, Button, Card, Chip, Chips, Field, Row, SectionTitle, StatusBadge, T } from '../ui/kit';
-import { ContactForm } from './ContactForm';
+import { ContactForm, type Spoken } from './ContactForm';
 
 type CreateType = ItemType | 'contact';
 const TYPES: Array<[CreateType, string]> = [['task', 'Task'], ['meeting', 'Meeting'], ['followup', 'Follow-up'], ['contact', 'Contact']];
 const DURATIONS = [15, 30, 45, 60, 90];
+const VOICE: Record<CreateType, [string, string]> = {
+  task: ['a task', 'Send the price list to Ravi tomorrow at 11'],
+  meeting: ['a meeting', 'Meet Suresh about the quote on Friday from 3 to 4 pm'],
+  followup: ['a follow-up', 'Follow up with Ravi on the order next Monday at 10'],
+  contact: ['a new contact', 'Ravi Kumar from Infosys, 98765 43210, met at AgriTech Expo'],
+};
 
 function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
 
 export function Create() {
   const [type, setType] = useState<CreateType>('task');
   const [q, setQ] = useState('');
+  const [spoken, setSpoken] = useState<Spoken | null>(null);
+  // The 🎙️ button fills whichever form is showing.
+  const what = VOICE[type];
+  useVoiceTarget(what[0], what[1], (text) => {
+    if (type !== 'contact' && /^\s*(?:add|save|create|new)\s+(?:a\s+)?(?:new\s+)?contact\b/i.test(text)) setType('contact');
+    setSpoken({ text, n: Date.now() });
+  });
+  const pick = (t: CreateType) => { setType(t); setSpoken(null); };
   return (
     <>
       <Card>
         <SectionTitle>{type === 'contact' ? 'New contact' : 'Create'}</SectionTitle>
-        <Chips>{TYPES.map(([t, l]) => <Chip key={t} label={l} on={type === t} onPress={() => setType(t)} testID={`type-${t}`} />)}</Chips>
-        {type === 'contact' ? <ContactForm /> : <TaskForm type={type} />}
+        <Chips>{TYPES.map(([t, l]) => <Chip key={t} label={l} on={type === t} onPress={() => pick(t)} testID={`type-${t}`} />)}</Chips>
+        {type === 'contact' ? <ContactForm spoken={spoken} /> : <TaskForm type={type} spoken={spoken} onType={setType} />}
       </Card>
       <Card>
         <SectionTitle>Find anything</SectionTitle>
-        <VoiceField placeholder="Search tasks, meetings, follow-ups and contacts, past or future…" value={q} onChangeText={setQ} testID="search" />
+        <Field placeholder="Search tasks, meetings, follow-ups and contacts, past or future…" value={q} onChangeText={setQ} testID="search" />
         {q.trim() ? <SearchResults q={q.trim()} /> : null}
       </Card>
       {q.trim() ? null : <Backlog />}
@@ -36,7 +52,7 @@ export function Create() {
   );
 }
 
-function TaskForm({ type }: { type: ItemType }) {
+function TaskForm({ type, spoken, onType }: { type: ItemType; spoken: Spoken | null; onType(t: ItemType): void }) {
   const { api, changed, showToast, openPlan } = useApp();
   const contacts = useLoad((a) => a.contacts());
   const [text, setText] = useState('');
@@ -49,6 +65,27 @@ function TaskForm({ type }: { type: ItemType }) {
   const [contactId, setContactId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [heard, setHeard] = useState<string | null>(null);
+
+  // One sentence fills the whole form: what, day, time, priority, repeats, and who it's with.
+  useEffect(() => {
+    if (!spoken) return;
+    const a = itemFromSpeech(spoken.text, new Date());
+    setHeard(spoken.text);
+    setErr(null);
+    if (!a) return setErr("I couldn't make that out. Try again, or type it.");
+    setText(a.text);
+    setDate(a.date ?? (a.from ? today() : ''));
+    setFrom(a.from ?? '');
+    setTo(a.to ?? '');
+    if (!a.to && DURATIONS.includes(a.duration_min)) setDur(a.duration_min);
+    setPriority(a.priority);
+    setRecurring(a.recurring);
+    const who = contactFor(a.text, contacts.data ?? []);
+    if (who) setContactId(who);
+    // Saying "meeting…" on the Task form switches to Meeting (and the same for follow-ups).
+    if (a.type !== 'task' && a.type !== type) onType(a.type);
+  }, [spoken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A follow-up or meeting about a contact gets a ready-made description.
   const contact = contacts.data?.find((c) => c.id === contactId) ?? null;
@@ -74,14 +111,20 @@ function TaskForm({ type }: { type: ItemType }) {
       });
       if (r.placed_slot) showToast(`Added to ${niceDate(date)} at ${time12(r.placed_slot.start_time)}`, { label: 'View in Plan', onPress: () => openPlan(date) });
       else showToast(date ? `Saved. No free time on ${niceDate(date)} yet, so it's waiting below.` : 'Saved to your waiting list below');
-      setText(''); setFrom(''); setTo(''); setRecurring(false); setContactId(null);
+      setText(''); setFrom(''); setTo(''); setRecurring(false); setContactId(null); setHeard(null);
       changed();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
 
   return (
     <>
-      <VoiceField testID="task-text" placeholder={type === 'meeting' ? 'e.g. Meet Suresh about the quote' : type === 'followup' ? 'e.g. Follow up with Ravi on the order' : 'e.g. Send the price list'}
+      {heard ? (
+        <View testID="task-heard" style={{ backgroundColor: colors.accentSoft, borderRadius: 10, padding: 10, gap: 2 }}>
+          <T small bold style={{ color: colors.accent }}>🎙️ Filled in from what you said. Check, then Add.</T>
+          <T small mut style={{ fontStyle: 'italic' }}>{`"${heard}"`}</T>
+        </View>
+      ) : null}
+      <Field testID="task-text" placeholder={type === 'meeting' ? 'e.g. Meet Suresh about the quote' : type === 'followup' ? 'e.g. Follow up with Ravi on the order' : 'e.g. Send the price list'}
         value={text} onChangeText={setText} />
       <T small bold mut>Who is it with? (optional)</T>
       <ContactPicker value={contactId} onChange={setContactId} contacts={contacts.data ?? []} />
@@ -204,7 +247,7 @@ function BacklogRow({ item, contact }: { item: InboxItem; contact: Contact | nul
     <View testID={`backlog-${item.id}`} style={{ ...rowStyle, borderLeftWidth: item.priority === 1 ? 3 : 0, borderLeftColor: colors.bad, paddingLeft: item.priority === 1 ? 8 : 0 }}>
       {editing ? (
         <>
-          <VoiceField value={text} onChangeText={setText} testID="edit-item-text" />
+          <Field value={text} onChangeText={setText} testID="edit-item-text" />
           <Row>
             <View style={{ flex: 1 }}><Field label="Date" placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} /></View>
             <View style={{ flex: 1 }}><Field label="Time" placeholder="HH:MM" value={time} onChangeText={setTime} /></View>

@@ -103,7 +103,7 @@ try {
   step('signed in, Talk button visible');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/1-home.png` });
 
-  // 1. Two things at once, edit one, save.
+  // 1. Two things at once: a plain summary with Save, no edit step.
   await testId('talk-fab').click();
   await testId('talk-mic').click();
   await page.waitForFunction(() => window.__listening);
@@ -116,11 +116,8 @@ try {
   expect(/built-in reader/.test(heard), 'says which reader');
   step('heard two items');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/3-review.png` });
-  await testId('edit-0').click();
-  await testId('edit-text').fill('Call the bank about the loan');
-  await testId('edit-done').click();
-  expect((await page.locator('body').innerText()).includes('Call the bank about the loan'), 'edit applied');
-  step('edited an item');
+  expect(/Save these\?/.test(heard) && !(await testId('edit-0').count()) && (await testId('talk-redo').count()) && (await testId('talk-fix').count()), 'simple confirm: ' + heard);
+  step('shows "Save these?" with Save, Say it again and Fix by typing, no Edit');
   await testId('talk-save').click();
   await testId('talk-result').waitFor();
   const result = await testId('talk-result').innerText();
@@ -137,7 +134,7 @@ try {
   await testId('talk-mic').click();
   await testId('heard-0').waitFor();
   const answer = await testId('heard-0').innerText();
-  expect(/You have 2 things tomorrow/.test(answer) && /Call the bank about the loan at 10:00 AM/.test(answer), 'answer: ' + answer);
+  expect(/You have 2 things tomorrow/.test(answer) && /Call the bank at 10:00 AM/.test(answer), 'answer: ' + answer);
   step('answered: ' + answer.split('\n')[1]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/5-answer.png` });
 
@@ -154,7 +151,7 @@ try {
   expect(plans[today][0].status === 'done', 'slot marked done');
   step('typed "I finished the evening walk" and it was marked done');
 
-  // 4. A new contact and a call with them, in one sentence.
+  // 4. Talk (from Today) adds a contact and a call with them, in one sentence.
   await testId('talk-done').click();
   await testId('talk-fab').click();
   await testId('talk-mic').click();
@@ -163,56 +160,75 @@ try {
   await testId('talk-mic').click();
   await testId('heard-1').waitFor();
   const heardC = await page.locator('body').innerText();
-  expect(/New contact: Ravi Kumar/.test(heardC) && /Infosys/.test(heardC) && /\+91 98765 43210/.test(heardC) && /ravi@infosys\.com/.test(heardC) && /Call Ravi/.test(heardC), 'contact heard: ' + heardC);
-  step('heard a contact and a call');
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/6-contact-review.png` });
-  await testId('edit-0').click();
-  await testId('edit-company').fill('Infosys Ltd');
-  await testId('edit-done').click();
+  expect(/New contact/.test(heardC) && /Ravi Kumar/.test(heardC) && /Infosys/.test(heardC) && /\+91 98765 43210/.test(heardC) && /ravi@infosys\.com/.test(heardC) && /Call Ravi/.test(heardC), 'contact heard: ' + heardC);
+  step('Talk heard a contact and a call');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/3-review.png` });
   await testId('talk-save').click();
   await testId('talk-result').waitFor();
   const resC = await testId('talk-result').innerText();
   expect(/Saved one contact and added one thing/.test(resC) && /Ravi Kumar: saved to your contacts/.test(resC), 'contact result: ' + resC);
   const ravi = contacts.find((c) => c.name === 'Ravi Kumar');
-  expect(ravi && ravi.company === 'Infosys Ltd' && ravi.phone === '+91 98765 43210' && ravi.email === 'ravi@infosys.com' && /AgriTech Expo/.test(ravi.notes), 'contact saved: ' + JSON.stringify(contacts));
+  expect(ravi && ravi.company === 'Infosys' && ravi.phone === '+91 98765 43210' && ravi.email === 'ravi@infosys.com' && /AgriTech Expo/.test(ravi.notes), 'contact saved: ' + JSON.stringify(contacts));
   const call = items.find((i) => i.text === 'Call Ravi');
   expect(call && call.contact_id === ravi.id && call.preferred_time === '11:00', 'call linked to contact: ' + JSON.stringify(items));
-  step('saved the contact and linked the call to it: ' + resC.replace(/\s+/g, ' ').slice(0, 90));
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/7-contact-result.png` });
+  step('saved the contact and linked the call to it');
 
-  // 5. The Contacts page: every box has a mic.
+  // 5. The Contacts page: the 🎙️ button fills the whole contact form from one sentence. No mic per box.
   await testId('talk-done').click();
   await testId('tab-contacts').click();
-  await testId('contact-filter-mic').waitFor();
-  await testId('contacts-add').click();
-  const dictate = async (id, words) => {
-    await testId(id).click();
-    await page.waitForFunction(() => window.__listening);
+  await testId('contact-filter').waitFor();
+  expect(!(await page.locator('[data-testid$="-mic"]').count()), 'no per-box mics');
+  const fabSay = async (words) => {
+    await testId('talk-fab').click();
+    await testId('voice-banner').waitFor();
     await page.evaluate((w) => window.__say(w), words);
-    await testId(id).click();
+    await testId('talk-fab').click();
     await page.waitForFunction(() => !window.__listening);
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(150);
   };
-  await dictate('contact-name-mic', 'Priya Sharma');
-  await dictate('contact-phone-mic', 'nine eight seven six five one two three four five');
-  await dictate('contact-company-mic', 'Tata Steel');
-  await dictate('contact-email-mic', 'priya dot sharma at tata dot com');
-  await dictate('contact-notes-mic', 'interested in the cold press oil');
+  await testId('talk-fab').click();
+  await testId('voice-banner').waitFor();
+  const banner = await testId('voice-banner').innerText();
+  expect(/Listening for a new contact/.test(banner), 'banner: ' + banner);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/4-contact-listening.png` });
+  // Speech usually comes with no commas.
+  await page.evaluate(() => window.__say('Priya Sharma Tata Steel 98765 12345 priya dot sharma at tata dot com interested in cold press oil and call her tomorrow at 11'));
+  await testId('talk-fab').click();
+  await testId('contact-heard').waitFor();
   const vals = await page.evaluate(() => ['contact-name', 'contact-phone', 'contact-company', 'contact-email', 'contact-notes'].map((id) => document.querySelector(`[data-testid="${id}"]`).value));
-  expect(JSON.stringify(vals) === JSON.stringify(['Priya Sharma', '98765 12345', 'Tata Steel', 'priya.sharma@tata.com', 'interested in the cold press oil']), 'dictated fields: ' + JSON.stringify(vals));
-  step('Contacts page: name, phone, company, email and notes all filled by voice');
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/8-contact-form.png` });
+  expect(JSON.stringify(vals) === JSON.stringify(['Priya Sharma', '98765 12345', 'Tata Steel', 'priya.sharma@tata.com', 'Interested in cold press oil']), 'filled: ' + JSON.stringify(vals));
+  expect(/Also: Call Priya/.test(await testId('contact-task').innerText()), 'call shown');
+  step('one sentence filled name, phone, company, email and notes, plus "Call Priya" tomorrow');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/5-contact-filled.png` });
   await testId('save-contact').click();
-  await page.waitForFunction(() => document.body.innerText.includes('Priya Sharma'));
-  expect(contacts.some((c) => c.name === 'Priya Sharma' && c.phone === '+91 98765 12345' && c.email === 'priya.sharma@tata.com'), 'Priya saved: ' + JSON.stringify(contacts));
-  step('saved the contact typed by voice');
+  await page.waitForFunction(() => document.body.innerText.includes('Contact saved: Priya Sharma'));
+  const priya = contacts.find((c) => c.name === 'Priya Sharma');
+  expect(priya && priya.phone === '+91 98765 12345' && priya.company === 'Tata Steel' && priya.email === 'priya.sharma@tata.com', 'Priya saved: ' + JSON.stringify(contacts));
+  const callP = items.find((i) => i.text === 'Call Priya');
+  expect(callP && callP.contact_id === priya.id && callP.scheduled_for === tomorrow && callP.preferred_time === '11:00', 'Priya call: ' + JSON.stringify(items));
+  step('saved Priya and the call, linked');
 
-  // Mics on the other pages too.
-  for (const [tab, ids] of [['create', ['search-mic']], ['settings', []]]) {
-    await testId(`tab-${tab}`).click();
-    for (const id of ids) await testId(id).waitFor({ timeout: 5000 });
-  }
-  step('Create page search has a mic');
+  // 6. Create → Meeting: the 🎙️ button fills the meeting form.
+  await testId('tab-create').click();
+  await testId('type-meeting').click();
+  await fabSay('Meet Suresh about the quote tomorrow from 3 to 4 pm urgent');
+  await testId('task-heard').waitFor();
+  const mv = await page.evaluate(() => ['task-text', 'task-date', 'task-from', 'task-to'].map((id) => document.querySelector(`[data-testid="${id}"]`).value));
+  expect(JSON.stringify(mv) === JSON.stringify(['Meet Suresh about the quote', tomorrow, '15:00', '16:00']), 'meeting filled: ' + JSON.stringify(mv));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/6-meeting-filled.png` });
+  await testId('add-task').click();
+  await page.waitForFunction(() => /Added to/.test(document.body.innerText));
+  const mt = items.find((i) => i.text === 'Meet Suresh about the quote');
+  expect(mt && mt.type === 'meeting' && mt.priority === 1 && mt.preferred_time === '15:00', 'meeting saved: ' + JSON.stringify(mt));
+  step('Create → Meeting filled by one sentence and saved as a meeting');
+
+  // And Create → Contact uses the same one-sentence fill.
+  await testId('type-contact').click();
+  await fabSay('Anil Rao from Wipro 99887 76655');
+  await testId('contact-heard').waitFor();
+  const av = await page.evaluate(() => ['contact-name', 'contact-company', 'contact-phone'].map((id) => document.querySelector(`[data-testid="${id}"]`).value));
+  expect(JSON.stringify(av) === JSON.stringify(['Anil Rao', 'Wipro', '99887 76655']), 'create contact filled: ' + JSON.stringify(av));
+  step('Create → Contact filled by one sentence');
 
   // 6. Settings shows the Light AI card (no WebGPU in this test browser, so it says why).
   await page.locator('[data-testid="tab-settings"]').click();
@@ -220,7 +236,7 @@ try {
   const card = await testId('voice-card').innerText();
   expect(/Light AI in this browser/.test(card) && /WebGPU/.test(card), 'AI card: ' + card);
   step('Settings: ' + card.split('\n').slice(2, 3).join(' '));
-  if (SHOTS) { await testId('voice-card').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/9-settings.png` }); }
+  if (SHOTS) { await testId('voice-card').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/7-settings.png` }); }
 
   // 7. A browser with no speech recognition.
   const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });

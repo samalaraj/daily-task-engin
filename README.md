@@ -48,7 +48,7 @@ How it fits together:
 
 The 🎙️ button on every screen opens **Talk**: say (or type) tasks, meetings, follow-ups, contacts,
 "I finished …" or "What's on tomorrow?". PlanAhead shows what it heard, you check and fix it, then it
-saves through the same API as the screens (`source: "voice"`). Every text box also has a 🎤.
+saves through the same API as the screens (`source: "voice"`). On a screen with a form (Contacts, Create) the same button instead listens to one sentence and fills the whole form (`useVoiceTarget` in `AppContext`, `contactFromSpeech` / `itemFromSpeech` in `logic/voice.ts`).
 
 - Speech to text: Web Speech API in the browser (`apps/web/src/webSpeech.ts`),
   expo-speech-recognition and expo-speech on phones (`apps/mobile/src/phoneVoice.ts`).

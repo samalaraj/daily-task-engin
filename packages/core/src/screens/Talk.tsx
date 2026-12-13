@@ -2,13 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useApp } from '../app/AppContext';
 import type { Contact, Slot } from '../data/api';
-import { time12, type ItemType } from '../logic/engine';
+import { time12 } from '../logic/engine';
 import { interpretTalk } from '../logic/interpret';
 import { describePlan, localDateStr, problemWith, showDate, showWhen, type AddAction, type ContactAction, type DoneAction, type VoiceAction } from '../logic/voice';
 import { contactFor } from '../logic/contacts';
-import { isValidDate, isValidTime } from '../logic/dates';
 import { colors } from '../theme';
-import { PhoneField, VoiceField } from '../ui/forms';
 import { Badge, Button, Card, Chip, Chips, Field, Gap, Notice, Row, SectionTitle, T } from '../ui/kit';
 
 /** Listening through the platform's speech service (phone or browser). Keeps going until stop. */
@@ -67,7 +65,6 @@ export function Talk() {
   const [typing, setTyping] = useState(false);
   const [actions, setActions] = useState<VoiceAction[]>([]);
   const [by, setBy] = useState<'ai' | 'reader'>('reader');
-  const [editing, setEditing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState('');
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -106,10 +103,9 @@ export function Talk() {
     }
     setActions(answered);
     setBy(r.by);
-    setEditing(null);
     setMode('review');
     if (spoken.length) say(spoken.join(' '));
-    else if (answered.length) say(`I heard ${answered.length === 1 ? 'one thing' : `${answered.length} things`}. Check and save.`);
+    else if (answered.length) say(`I heard ${answered.length === 1 ? 'one thing' : `${answered.length} things`}. Check and tap Save.`);
   };
 
   const startListening = () => { setTyping(false); listen.start(understand); };
@@ -175,8 +171,8 @@ export function Talk() {
   };
 
   const again = () => { setSaid(''); setActions([]); setResult(''); setError(null); setTyping(false); setMode('start'); };
-  const update = (i: number, a: VoiceAction) => { setActions((x) => x.map((y, j) => (j === i ? a : y))); setEditing(null); };
-  const remove = (i: number) => { setActions((x) => x.filter((_, j) => j !== i)); setEditing(null); };
+  const update = (i: number, a: VoiceAction) => setActions((x) => x.map((y, j) => (j === i ? a : y)));
+  const remove = (i: number) => setActions((x) => x.filter((_, j) => j !== i));
 
   const header = (
     <Row style={{ justifyContent: 'space-between' }}>
@@ -211,22 +207,21 @@ export function Talk() {
       <>
         {header}
         <Card><T small mut style={{ fontStyle: 'italic' }}>{`You said: "${said}"`}</T></Card>
-        <SectionTitle>What I heard</SectionTitle>
+        <SectionTitle>{actions.length > 1 ? 'Save these?' : 'Save this?'}</SectionTitle>
         {actions.length === 0 ? <Card><T mut>I couldn't find anything to add. Try saying what it is and when, like "Call the bank tomorrow at 10", or "Add contact Ravi Kumar, phone 98765 43210".</T></Card> : null}
-        {actions.map((a, i) => (editing === i && a.kind === 'add'
-          ? <EditAdd key={i} action={a} onSave={(x) => update(i, x)} onCancel={() => setEditing(null)} />
-          : editing === i && a.kind === 'contact'
-          ? <EditContact key={i} action={a} onSave={(x) => update(i, x)} onCancel={() => setEditing(null)} />
-          : <ActionCard key={i} i={i} action={a} slots={slots} onEdit={() => setEditing(i)} onRemove={() => remove(i)}
-              onPick={(s) => a.kind === 'done' && update(i, { ...a, slotId: s.id, slotText: s.text })}
-              onSay={say} />))}
-        <T small mut center>{`${by === 'ai' ? 'Understood by the Light AI' : "Understood by PlanAhead's built-in reader"} on this ${where}. Check it, then save.`}</T>
+        {actions.map((a, i) => (
+          <ActionCard key={i} i={i} action={a} slots={slots} onRemove={actions.length > 1 ? () => remove(i) : undefined}
+            onPick={(s) => a.kind === 'done' && update(i, { ...a, slotId: s.id, slotText: s.text })}
+            onSay={say} />))}
+        <T small mut center>{`${by === 'ai' ? 'Understood by the Light AI' : "Understood by PlanAhead's built-in reader"} on this ${where}.`}</T>
         {error ? <Notice tone="bad">{error}</Notice> : null}
         {saveable.length
-          ? <Button testID="talk-save" label={saveable.length === 1 ? 'Save it' : `Save ${saveable.length} things`} onPress={save} />
+          ? <Button testID="talk-save" label={saveable.length === 1 ? '✓ Save' : `✓ Save all ${saveable.length}`} onPress={save} />
           : <Button testID="talk-done" label="Done" onPress={closeTalk} />}
-        <Button variant="secondary" label="Change what I said" onPress={() => { setTyping(true); setMode('start'); }} />
-        {listen.available ? <Button variant="secondary" label="🎙️ Say it again" onPress={() => { again(); startListening(); }} /> : null}
+        <Row>
+          {listen.available ? <View style={{ flex: 1 }}><Button testID="talk-redo" variant="secondary" label="🎙️ Say it again" onPress={() => { again(); startListening(); }} /></View> : null}
+          <View style={{ flex: 1 }}><Button testID="talk-fix" variant="secondary" label="⌨️ Fix by typing" onPress={() => { setTyping(true); setMode('start'); }} /></View>
+        </Row>
         {readAloud}
       </>
     );
@@ -258,7 +253,7 @@ export function Talk() {
       {listen.error ? <Notice tone="warn">{listen.error}</Notice> : null}
       {typing || listen.available === false || listen.error ? (
         <>
-          <VoiceField testID="talk-text" multiline value={said} onChangeText={setSaid} placeholder="Type what you want to plan" />
+          <Field testID="talk-text" multiline value={said} onChangeText={setSaid} placeholder="Type what you want to plan" />
           <Button testID="talk-continue" label="Continue" disabled={!said.trim()} busy={busy} onPress={() => understand(said)} />
         </>
       ) : (
@@ -271,17 +266,18 @@ export function Talk() {
 
 const ICON: Record<string, string> = { task: '📝', meeting: '👥', followup: '🔁' };
 
-function ActionCard({ i, action: a, slots, onEdit, onRemove, onPick, onSay }: {
-  i: number; action: VoiceAction; slots: Slot[]; onEdit(): void; onRemove(): void; onPick(s: Slot): void; onSay(t: string): void;
+function ActionCard({ i, action: a, slots, onRemove, onPick, onSay }: {
+  i: number; action: VoiceAction; slots: Slot[]; onRemove?: () => void; onPick(s: Slot): void; onSay(t: string): void;
 }) {
   const now = new Date();
   let icon = '💬', title = '', detail = '', warn: string | null = null, badge: string | null = null;
+  let rows: Array<[string, string]> = [];
   const open = slots.filter((s) => s.origin !== 'calendar' && s.status === 'scheduled');
   if (a.kind === 'ask') { title = a.answer ?? ''; }
   else if (a.kind === 'contact') {
     icon = '🪪';
-    title = `New contact: ${a.name || '(no name)'}`;
-    detail = [a.company, a.phone ?? '', a.email, a.notes].filter(Boolean).join(' · ');
+    title = 'New contact';
+    rows = ([['Name', a.name], ['Phone', a.phone ?? ''], ['Company', a.company], ['Email', a.email], ['Notes', a.notes]] as Array<[string, string]>).filter(([, v]) => v);
     warn = problemWith(a, now);
   }
   else if (a.kind === 'done') {
@@ -303,6 +299,7 @@ function ActionCard({ i, action: a, slots, onEdit, onRemove, onPick, onSay }: {
         <T style={{ fontSize: 22, lineHeight: 28 }}>{icon}</T>
         <View style={{ flex: 1, gap: 4 }}>
           <T bold={a.kind !== 'ask'}>{title}</T>
+          {rows.map(([k, v]) => <Row key={k} style={{ gap: 6 }}><T small mut style={{ width: 70 }}>{k}</T><T small bold style={{ flex: 1 }}>{v}</T></Row>)}
           {detail || badge ? <Row style={{ flexWrap: 'wrap', gap: 6 }}>{badge ? <Badge kind={badge} /> : null}{detail ? <T small mut>{detail}</T> : null}</Row> : null}
           {warn ? <T small bold style={{ color: colors.bad }}>{warn}</T> : null}
           {a.kind === 'done' && !a.slotId && open.length ? (
@@ -310,84 +307,7 @@ function ActionCard({ i, action: a, slots, onEdit, onRemove, onPick, onSay }: {
           ) : null}
         </View>
         {a.kind === 'ask' ? <Pressable accessibilityLabel="Read aloud" onPress={() => onSay(title)} style={{ padding: 8 }}><T>🔊</T></Pressable> : null}
-        {a.kind === 'add' || a.kind === 'contact' ? <Pressable testID={`edit-${i}`} accessibilityRole="button" accessibilityLabel={`Edit ${title}`} onPress={onEdit} style={{ padding: 8 }}><T bold style={{ color: colors.accent }}>Edit</T></Pressable> : null}
-        <Pressable testID={`remove-${i}`} accessibilityRole="button" accessibilityLabel={`Remove ${title}`} onPress={onRemove} style={{ padding: 8 }}><T mut>✕</T></Pressable>
-      </Row>
-    </Card>
-  );
-}
-
-const TYPES: ItemType[] = ['task', 'meeting', 'followup'];
-
-function EditAdd({ action, onSave, onCancel }: { action: AddAction; onSave(a: AddAction): void; onCancel(): void }) {
-  const [text, setText] = useState(action.text);
-  const [type, setType] = useState<ItemType>(action.type);
-  const [date, setDate] = useState(action.date ?? '');
-  const [from, setFrom] = useState(action.from ?? '');
-  const [to, setTo] = useState(action.to ?? '');
-  const [priority, setPriority] = useState(action.priority);
-  const [recurring, setRecurring] = useState(action.recurring);
-  const [err, setErr] = useState<string | null>(null);
-  const done = () => {
-    if (!text.trim()) return setErr('Write what it is.');
-    if (date && !isValidDate(date)) return setErr('Date should look like 2026-12-11.');
-    if ((from && !isValidTime(from)) || (to && !isValidTime(to))) return setErr('Times should look like 14:30.');
-    const [fh, fm] = from.split(':').map(Number), [th, tm] = to.split(':').map(Number);
-    const dur = from && to ? th * 60 + tm - (fh * 60 + fm) : 0;
-    onSave({
-      ...action, text: text.trim(), type, date: date || (from ? localDateStr(new Date()) : null), from: from || null,
-      to: from && to && dur > 0 ? to : null, duration_min: dur > 0 ? dur : action.duration_min, priority, recurring,
-    });
-  };
-  return (
-    <Card testID="edit-action">
-      <VoiceField testID="edit-text" label="What is it?" value={text} onChangeText={setText} />
-      <Chips>{TYPES.map((t) => <Chip key={t} label={t === 'followup' ? 'Follow-up' : t[0].toUpperCase() + t.slice(1)} on={type === t} onPress={() => setType(t)} />)}</Chips>
-      <Row>
-        <View style={{ flex: 1 }}><Field testID="edit-date" label="Date (empty = backlog)" placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} /></View>
-      </Row>
-      <Row>
-        <View style={{ flex: 1 }}><Field testID="edit-from" label="From" placeholder="HH:MM" value={from} onChangeText={setFrom} /></View>
-        <View style={{ flex: 1 }}><Field testID="edit-to" label="To" placeholder="HH:MM" value={to} onChangeText={setTo} /></View>
-      </Row>
-      <Chips>
-        {([[1, 'High'], [2, 'Normal'], [3, 'Low']] as const).map(([p, l]) => <Chip key={p} label={l} on={priority === p} onPress={() => setPriority(p)} />)}
-        <Chip label="Repeats every day" on={recurring} onPress={() => setRecurring(!recurring)} />
-      </Chips>
-      {err ? <T small bold style={{ color: colors.bad }}>{err}</T> : null}
-      <Row>
-        <View style={{ flex: 1 }}><Button testID="edit-done" label="Done" onPress={done} /></View>
-        <View style={{ flex: 1 }}><Button variant="secondary" label="Cancel" onPress={onCancel} /></View>
-      </Row>
-    </Card>
-  );
-}
-
-
-function EditContact({ action, onSave, onCancel }: { action: ContactAction; onSave(a: ContactAction): void; onCancel(): void }) {
-  const [name, setName] = useState(action.name);
-  const [phone, setPhone] = useState<string | null>(action.phone);
-  const [company, setCompany] = useState(action.company);
-  const [email, setEmail] = useState(action.email);
-  const [notes, setNotes] = useState(action.notes);
-  const [err, setErr] = useState<string | null>(null);
-  const done = () => {
-    if (!name.trim()) return setErr('Write their name.');
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setErr("That email doesn't look right.");
-    const digits = (phone ?? '').replace(/\D/g, '');
-    onSave({ ...action, name: name.trim(), phone: digits.length > 4 ? phone : null, company: company.trim(), email: email.trim(), notes: notes.trim() });
-  };
-  return (
-    <Card testID="edit-contact">
-      <VoiceField testID="edit-name" label="Name" value={name} onChangeText={setName} />
-      <PhoneField testID="edit-phone" label="Phone" value={phone} onChange={setPhone} />
-      <VoiceField testID="edit-company" label="Company" value={company} onChangeText={setCompany} />
-      <VoiceField testID="edit-email" label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-      <VoiceField testID="edit-notes" label="Notes" value={notes} onChangeText={setNotes} multiline />
-      {err ? <T small bold style={{ color: colors.bad }}>{err}</T> : null}
-      <Row>
-        <View style={{ flex: 1 }}><Button testID="edit-done" label="Done" onPress={done} /></View>
-        <View style={{ flex: 1 }}><Button variant="secondary" label="Cancel" onPress={onCancel} /></View>
+        {onRemove ? <Pressable testID={`remove-${i}`} accessibilityRole="button" accessibilityLabel={`Remove ${title}`} onPress={onRemove} style={{ padding: 8 }}><T mut>✕</T></Pressable> : null}
       </Row>
     </Card>
   );
