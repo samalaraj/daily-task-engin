@@ -65,7 +65,21 @@ interface AppState {
   openTalk(): void;
   closeTalk(): void;
   settings: DeviceSettings;
+  /**
+   * The form on screen that the 🎙️ button fills (a new contact, a meeting…). When there is one, the
+   * button listens to one sentence and fills every box of that form; otherwise it opens Talk.
+   */
+  voiceTarget: VoiceTarget | null;
+  setVoiceTarget: React.Dispatch<React.SetStateAction<VoiceTarget | null>>;
   setSetting<K extends keyof DeviceSettings>(k: K, v: DeviceSettings[K]): void;
+}
+
+export interface VoiceTarget {
+  /** What it makes, for the listening banner: "a new contact", "a meeting". */
+  label: string;
+  /** An example to say, shown while listening. */
+  example: string;
+  fill(text: string): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -80,6 +94,22 @@ export function useApp() {
  * Loads data with the API and reloads it whenever something changes anywhere in the app,
  * including changes that arrive from the person's other devices.
  */
+/**
+ * Makes this screen's form the one the 🎙️ button fills, while the screen is showing.
+ * `fill` may change on every render; the latest one is used.
+ */
+export function useVoiceTarget(label: string, example: string, fill: (text: string) => void, active = true) {
+  const { setVoiceTarget } = useApp();
+  const latest = useRef(fill);
+  latest.current = fill;
+  useEffect(() => {
+    if (!active) return;
+    const t: VoiceTarget = { label, example, fill: (x) => latest.current(x) };
+    setVoiceTarget(t);
+    return () => setVoiceTarget((cur) => (cur === t ? null : cur));
+  }, [label, example, active, setVoiceTarget]);
+}
+
 export function useLoad<T>(load: (api: Api) => Promise<T>, deps: unknown[] = []) {
   const { api, version } = useApp();
   const [data, setData] = useState<T | null>(null);
@@ -106,6 +136,7 @@ export function AppProvider({ services, children }: { services: PlatformServices
   const [planDate, setPlanDate] = useState<string | null>(null);
   const [settings, setSettings] = useState<DeviceSettings>(DEFAULT_SETTINGS);
   const lastTab = useRef<Tab>('today');
+  const [voiceTarget, setVoiceTarget] = useState<VoiceTarget | null>(null);
   const [sync, setSync] = useState<SyncState>(NO_SYNC);
   const dbRef = useRef<AbstractPowerSyncDatabase | null>(null);
   const connectRef = useRef<() => void>(() => undefined);
@@ -233,7 +264,7 @@ export function AppProvider({ services, children }: { services: PlatformServices
     planDate,
     openPlan(date) { setPlanDate(date); setTab('plan'); setToast(null); },
     syncNow() { connectRef.current(); },
-    settings,
+    settings, voiceTarget, setVoiceTarget,
     openTalk() { if (tab !== 'talk') lastTab.current = tab; services.speech?.stopSaying(); setTab('talk'); },
     closeTalk() { services.speech?.stopSaying(); setTab(lastTab.current); },
     setSetting(k, v) {

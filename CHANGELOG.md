@@ -4,6 +4,18 @@ Each Android build is named `PlanAhead-android-v<version>-build<number>.apk`. Th
 number are also shown in the app: at the bottom of the log-in screen, and under **Settings**.
 The browser version shows its version and the date and time it was built, in the same places.
 
+## 0.5.1 (13 December 2026): one sentence fills the whole form
+
+- **The 🎙️ button does what the screen is for.** On **Contacts** it makes a new contact: say "Ravi Kumar
+  from Infosys, 98765 43210, ravi at infosys dot com, met at AgriTech Expo" and the name, phone,
+  company, email and notes are all filled in at once. Check, then Save. Commas aren't needed.
+  On **Create** it fills the Task, Meeting, Follow-up or Contact form that is showing (the day, the
+  time, the priority and who it's with). On other screens it opens Talk, as before.
+- Add "and call her tomorrow at 11" when saying a contact, and the call is saved with the contact.
+- **No more 🎤 next to every box.** One button, one sentence.
+- **Talk is simpler.** No Edit step: it shows what it heard as a plain summary with **Save**,
+  **Say it again** and **Fix by typing**.
+
 ## 0.5.0 (12 December 2026): Talk and the Light AI
 
 You can now add everything by voice, on Android, iPhone and in the browser.
@@ -31,12 +43,7 @@ You can now add everything by voice, on Android, iPhone and in the browser.
 - If the Light AI is not downloaded, is slow, or is unsure, Talk uses PlanAhead's built-in reader
   instead, so Talk always works.
 
-### A 🎤 on every input box
-
-- Speak instead of typing in every text box: Create (task, search, edit), Plan (new slot, edit), Today
-  (outcome note), Contacts (search, name, phone, company, email, notes, "Who is it with?") and Settings
-  (your name and card details). Spoken emails like "priya dot sharma at tata dot com" become
-  priya.sharma@tata.com, and spoken phone numbers become "98765 43210".
+### A 🎤 on every input box (replaced in 0.5.1 by one button that fills the whole form)
 
 ## 0.4.0 (12 December 2026): everything from the first version is back
 

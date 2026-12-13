@@ -1,20 +1,23 @@
 import React, { useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
-import { useApp, useLoad } from '../app/AppContext';
+import { useApp, useLoad, useVoiceTarget } from '../app/AppContext';
 import type { Contact } from '../data/api';
 import { niceDate } from '../logic/dates';
 import { allContactsVCard, contactVCard, vcfFileName, whatsappNumber } from '../logic/contacts';
 import { time12 } from '../logic/engine';
 import { colors } from '../theme';
-import { FollowUpPrompt, VoiceField } from '../ui/forms';
+import { FollowUpPrompt } from '../ui/forms';
 import { Badge, Button, Card, Field, Row, SectionTitle, StatusBadge, T } from '../ui/kit';
-import { ContactForm } from './ContactForm';
+import { ContactForm, type Spoken } from './ContactForm';
 
 /** People met at events: search, call, WhatsApp, email, edit, save to the phone, and follow-ups. */
 export function Contacts() {
   const { api, showToast, services } = useApp();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
+  const [spoken, setSpoken] = useState<Spoken | null>(null);
+  // The 🎙️ button on this screen makes a contact: it opens the form and fills every box.
+  useVoiceTarget('a new contact', 'Ravi Kumar from Infosys, 98765 43210, met at AgriTech Expo', (text) => { setAdding(true); setSpoken({ text, n: Date.now() }); });
   const list = useLoad((a) => a.contacts(q), [q]);
 
   async function exportAll() {
@@ -31,10 +34,10 @@ export function Contacts() {
           <SectionTitle>People you've met ({list.data?.length ?? 0})</SectionTitle>
           <Button small variant={adding ? 'ghost' : 'secondary'} label={adding ? 'Close' : '+ Add contact'} onPress={() => setAdding(!adding)} testID="contacts-add" />
         </Row>
-        {adding ? <ContactForm /> : null}
+        {adding ? <ContactForm spoken={spoken} /> : null}
       </Card>
       <Card>
-        <VoiceField placeholder="Search by name, company, phone or email…" value={q} onChangeText={setQ} testID="contact-filter" />
+        <Field placeholder="Search by name, company, phone or email…" value={q} onChangeText={setQ} testID="contact-filter" />
         {list.error ? <T small style={{ color: colors.bad }}>{list.error}</T> : null}
         {list.data?.length === 0 ? <T small mut>{q ? 'No matches.' : 'No one yet. Add a contact here or with Contact on the Create tab.'}</T> : null}
         {list.data?.map((c) => <ContactRow key={c.id} c={c} />)}

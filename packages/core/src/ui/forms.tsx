@@ -1,57 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, TextInputProps, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useApp } from '../app/AppContext';
 import type { Contact } from '../data/api';
 import { isValidDate, niceDate, today } from '../logic/dates';
 import { COUNTRY_CODES, formatLocalNumber, joinPhone, splitPhone } from '../logic/contacts';
 import { addDays, time12 } from '../logic/engine';
-import { spokenEmail } from '../logic/voice';
 import { colors } from '../theme';
 import { Button, Chip, Chips, Field, Row, T } from './kit';
-
-/** A microphone button: speak instead of typing. Shown only where the device can do speech to text. */
-export function MicButton({ onText, testID }: { onText: (text: string, final: boolean) => void; testID?: string }) {
-  const { services } = useApp();
-  const [available, setAvailable] = useState(false);
-  const [listening, setListening] = useState(false);
-  const stop = useRef<null | (() => void)>(null);
-  useEffect(() => {
-    let live = true;
-    services.speech?.available().then((ok) => { if (live) setAvailable(ok); }).catch(() => undefined);
-    return () => { live = false; stop.current?.(); };
-  }, [services]);
-  if (!available || !services.speech) return null;
-  async function toggle() {
-    if (listening) { stop.current?.(); stop.current = null; setListening(false); return; }
-    setListening(true);
-    stop.current = await services.speech!.start({
-      onPartial: (t) => onText(t, false),
-      onFinal: (t) => onText(t, true),
-      onError: () => setListening(false),
-      onEnd: () => setListening(false),
-    });
-  }
-  return (
-    <Pressable onPress={toggle} testID={testID} accessibilityRole="button" accessibilityLabel={listening ? 'Stop listening' : 'Speak instead of typing'}
-      style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: listening ? colors.bad : colors.accentSoft, marginBottom: 8 }}>
-      <T style={{ fontSize: 18, color: listening ? '#fff' : colors.accent }}>🎤</T>
-    </Pressable>
-  );
-}
-
-/** A text box with a microphone next to it. */
-export function VoiceField({ value, onChangeText, label, ...p }: TextInputProps & { label?: string; value: string; onChangeText: (t: string) => void }) {
-  return (
-    <View>
-      {label ? <T small bold mut style={{ marginBottom: 5 }}>{label}</T> : null}
-      <Row style={{ alignItems: 'flex-end', gap: 8 }}>
-        <View style={{ flex: 1 }}><Field value={value} onChangeText={onChangeText} {...p} /></View>
-        <MicButton onText={(t, final) => onChangeText(final && p.keyboardType === 'email-address' ? spokenEmail(t) : t)} testID={p.testID ? `${p.testID}-mic` : undefined} />
-      </Row>
-    </View>
-  );
-}
 
 /**
  * A phone number with its country code (India by default). Stored as one string, "+91 98765 43210",
@@ -85,7 +40,6 @@ export function PhoneField({ label, value, onChange, testID }: { label?: string;
             onChangeText={(t) => { setNum(t); emit(cc, t); }}
             onBlur={() => { const f = formatLocalNumber(num); if (f !== num) { setNum(f); emit(cc, f); } }} />
         </View>
-        <MicButton onText={(t, final) => { const n = final ? formatLocalNumber(t) : t; setNum(n); emit(cc, n); }} testID={testID ? `${testID}-mic` : undefined} />
       </Row>
       {picking ? (
         <View style={{ gap: 6, marginBottom: 8 }}>
@@ -163,7 +117,7 @@ export function ContactPicker({ value, onChange, contacts }: { value: string | n
   return (
     <View>
       {contacts.length
-        ? <VoiceField placeholder="Who is it with? Say or type a name (optional)" value={q} onChangeText={setQ} testID="contact-search" />
+        ? <Field placeholder="Who is it with? Type a name (optional)" value={q} onChangeText={setQ} testID="contact-search" />
         : <Field placeholder="No contacts yet. Add one with the Contact button above." value={q} onChangeText={setQ} editable={false} testID="contact-search" />}
       {matches.length ? <Chips>{matches.map((c) => <Chip key={c.id} label={c.name} onPress={() => { onChange(c.id); setQ(''); }} />)}</Chips> : null}
       {t && !matches.length ? <T small mut>No contact matches “{q}”.</T> : null}
