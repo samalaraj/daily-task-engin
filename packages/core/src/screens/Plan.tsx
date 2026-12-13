@@ -6,6 +6,7 @@ import { isValidTime, niceDate, today } from '../logic/dates';
 import { addDays, time12 } from '../logic/engine';
 import { colors } from '../theme';
 import { Badge, Button, Card, Field, Row, SectionTitle, StatusBadge, T } from '../ui/kit';
+import { VoiceField } from '../ui/forms';
 
 /** Which contact (if any) each planned block is about, through the backlog item it came from. */
 export function useSlotContacts() {
@@ -59,7 +60,7 @@ export function PlanScreen() {
         <SectionTitle>Add something not in your list</SectionTitle>
         <T small mut>For a last-minute item on this day, without going through Create first.</T>
         <Row>
-          <View style={{ flex: 2 }}><Field placeholder="What" value={newText} onChangeText={setNewText} /></View>
+          <View style={{ flex: 2 }}><VoiceField placeholder="What" value={newText} onChangeText={setNewText} testID="new-slot-text" /></View>
           <View style={{ flex: 1 }}><Field placeholder="HH:MM" value={newTime} onChangeText={setNewTime} /></View>
         </Row>
         <Button variant="secondary" label="Add block" onPress={addSlot} />
@@ -118,7 +119,7 @@ export function SlotRow({ slot, contact, children }: { slot: Slot; contact?: Con
       </Row>
       {editing ? (
         <>
-          <Field value={text} onChangeText={setText} />
+          <VoiceField value={text} onChangeText={setText} testID="edit-slot-text" />
           <Row>
             <View style={{ flex: 1 }}><Field label="Start" value={start} onChangeText={setStart} /></View>
             <View style={{ flex: 1 }}><Field label="End" value={end} onChangeText={setEnd} /></View>

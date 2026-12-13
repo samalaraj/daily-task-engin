@@ -4,9 +4,9 @@
       app shell and the CDN libraries (QR code, OCR) the first time they load,
       so later visits (and the OCR/QR features) work from cache if offline. */
 
-const CACHE_NAME = 'planahead-shell-v2';
+const CACHE_NAME = 'planahead-shell-v3';
 const SHELL_FILES = [
-  '/', '/index.html', '/manifest.json',
+  '/', '/index.html', '/voice-reader.js', '/manifest.json',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'
 ];
 

@@ -28,7 +28,7 @@ export function Create() {
       </Card>
       <Card>
         <SectionTitle>Find anything</SectionTitle>
-        <Field placeholder="Search tasks, meetings, follow-ups and contacts, past or future…" value={q} onChangeText={setQ} testID="search" />
+        <VoiceField placeholder="Search tasks, meetings, follow-ups and contacts, past or future…" value={q} onChangeText={setQ} testID="search" />
         {q.trim() ? <SearchResults q={q.trim()} /> : null}
       </Card>
       {q.trim() ? null : <Backlog />}
@@ -204,7 +204,7 @@ function BacklogRow({ item, contact }: { item: InboxItem; contact: Contact | nul
     <View testID={`backlog-${item.id}`} style={{ ...rowStyle, borderLeftWidth: item.priority === 1 ? 3 : 0, borderLeftColor: colors.bad, paddingLeft: item.priority === 1 ? 8 : 0 }}>
       {editing ? (
         <>
-          <Field value={text} onChangeText={setText} />
+          <VoiceField value={text} onChangeText={setText} testID="edit-item-text" />
           <Row>
             <View style={{ flex: 1 }}><Field label="Date" placeholder="YYYY-MM-DD" value={date} onChangeText={setDate} /></View>
             <View style={{ flex: 1 }}><Field label="Time" placeholder="HH:MM" value={time} onChangeText={setTime} /></View>

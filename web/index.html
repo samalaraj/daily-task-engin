@@ -216,6 +216,36 @@
   .qr-wrap{display:flex; flex-direction:column; align-items:center; gap:10px; padding:10px 0;}
   .qr-wrap #qrCanvas{background:#fff; padding:10px; border-radius:12px; border:1px solid var(--border);}
   .qr-card-text{font-size:13px; text-align:center; line-height:1.5;}
+
+  /* ---------- Talk (voice assistant) ---------- */
+  #talkFab{position:fixed; right:16px; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:25;
+    width:60px; height:60px; border-radius:50%; padding:0; font-size:26px; box-shadow:0 6px 20px rgba(68,87,224,.35);}
+  #talkSheet{position:fixed; inset:0; z-index:35; background:var(--bg); overflow-y:auto; padding-bottom:40px;}
+  #talkSheet .talk-head{position:sticky; top:0; background:rgba(244,245,248,.95); backdrop-filter:blur(10px);
+    display:flex; align-items:center; justify-content:space-between; padding:12px 18px; border-bottom:1px solid var(--border);
+    padding-top:calc(12px + env(safe-area-inset-top));}
+  #talkSheet .talk-head h2{font-size:17px; margin:0;}
+  .talk-body{max-width:560px; margin:0 auto; padding:18px 16px;}
+  .talk-title{font-size:20px; font-weight:700; text-align:center; margin:14px 0 6px;}
+  .talk-eg{font-size:13px; color:var(--muted); text-align:center; line-height:1.6; margin-bottom:18px;}
+  .talk-mic{display:block; margin:22px auto 10px; width:104px; height:104px; border-radius:50%; font-size:42px; padding:0;
+    box-shadow:0 8px 28px rgba(68,87,224,.35);}
+  .talk-mic.listening{background:var(--bad); box-shadow:0 0 0 0 rgba(214,69,90,.5); animation:pulse 1.4s infinite;}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(214,69,90,.45);} 70%{box-shadow:0 0 0 22px rgba(214,69,90,0);} 100%{box-shadow:0 0 0 0 rgba(214,69,90,0);}}
+  .talk-status{text-align:center; color:var(--muted); font-size:13.5px; min-height:20px;}
+  .talk-partial{text-align:center; font-style:italic; font-size:15px; margin:10px 0; min-height:22px;}
+  .talk-said{font-size:13px; color:var(--muted); font-style:italic;}
+  .talk-item{display:flex; gap:10px; align-items:flex-start;}
+  .talk-item .ic{font-size:20px; line-height:1.2;}
+  .talk-item .meta{flex:1; min-width:0;}
+  .talk-item .t{font-size:15px; font-weight:600; word-break:break-word;}
+  .talk-item .d{font-size:12.5px; color:var(--muted); margin-top:3px;}
+  .talk-warn{font-size:12px; color:var(--bad); font-weight:600; margin-top:5px;}
+  .talk-answer{font-size:15px; line-height:1.5;}
+  .talk-result{background:var(--good-soft); color:#16463a; font-size:15px; line-height:1.55; white-space:pre-line;}
+  .talk-foot{font-size:11.5px; color:var(--muted); text-align:center; margin:6px 0 12px;}
+  .talk-speak{display:flex; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:var(--muted); margin-top:14px;}
+  .talk-speak input{width:auto; margin:0;}
 </style>
 </head>
 <body>
@@ -471,9 +501,18 @@
   <button data-tab="contacts" onclick="showTab('contacts')"><span class="ic">🪪</span>Contacts</button>
   <button data-tab="settings" onclick="showTab('settings')"><span class="ic">⚙️</span>Settings</button>
 </nav>
+<button id="talkFab" onclick="openTalk()" title="Talk to PlanAhead" aria-label="Talk to PlanAhead">🎙️</button>
+<div id="talkSheet" class="hidden" role="dialog" aria-modal="true" aria-label="Talk to PlanAhead">
+  <div class="talk-head">
+    <h2>🎙️ Talk to PlanAhead</h2>
+    <button class="icon-btn" style="font-size:20px;" onclick="closeTalk()" aria-label="Close">✕</button>
+  </div>
+  <div class="talk-body" id="talkBody"></div>
+</div>
 <div id="toastWrap"></div>
 </div>
 
+<script src="/voice-reader.js"></script>
 <script>
 /* ---------- config ---------- */
 const API_BASE = (new URLSearchParams(location.search).get('api'))
@@ -1230,6 +1269,348 @@ function toggleVoice(inputId) {
   if (state.listening) { state.recognition.stop(); state.listening = false; btn.classList.remove('listening'); return; }
   try { state.recognition.lang = navigator.language || 'en-IN'; state.recognition.start(); state.listening = true; btn.classList.add('listening'); }
   catch (e) { /* already running, ignore */ }
+}
+
+/* ---------- Talk: the voice assistant (same flow as SamalaCare's Talk) ----------
+   Tap and talk (or type) -> "What I heard" (each thing can be edited or removed) -> Save
+   -> a short answer, read aloud. Understanding is done on this device by the built-in
+   reader in /voice-reader.js; speech-to-text is the phone's or browser's own. */
+const TALK_SPEAK_KEY = 'planahead_talk_speak';
+const talk = { gen: 0, mode: 'idle', said: '', partial: '', actions: [], editing: null, result: '', error: '', typing: false, stop: null, slots: [], slotsDate: null };
+
+function speechRecognitionCtor() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
+function isMobileUa() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
+function talkSpeakOn() { return localStorage.getItem(TALK_SPEAK_KEY) !== '0'; }
+
+function sayAloud(text) {
+  if (!talkSpeakOn() || !('speechSynthesis' in window) || !text) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[⭐✅📅🗓️]/g, ''));
+  u.lang = navigator.language || 'en-IN';
+  u.rate = 1;
+  window.speechSynthesis.speak(u);
+}
+function stopSaying() { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }
+
+/** Keeps listening until you tap stop. Browsers end a session after a pause, so a new one is
+    started quietly and everything heard so far is kept. Phone browsers repeat words in
+    continuous mode, so there it restarts after each phrase instead. */
+function startListening(handlers) {
+  const Rec = speechRecognitionCtor();
+  if (!Rec) throw new Error('Voice is not available in this browser. Type instead, or use the 🎤 on your keyboard.');
+  let committed = '', sessionFinal = '', interim = '', stopped = false, finished = false, fatal = null, current = null;
+  const startedAt = Date.now();
+  const join = (...p) => p.map(x => (x || '').trim()).filter(Boolean).join(' ');
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    const text = join(committed, sessionFinal, interim);
+    if (text) handlers.onFinal(text);
+    else if (fatal) handlers.onError(fatal);
+    else handlers.onEnd();
+  };
+  const begin = () => {
+    sessionFinal = ''; interim = '';
+    const r = new Rec();
+    r.lang = navigator.language || 'en-IN';
+    r.interimResults = true;
+    r.continuous = !isMobileUa();
+    r.maxAlternatives = 1;
+    r.onresult = (e) => {
+      let fin = '', mid = '';
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) fin += ' ' + e.results[i][0].transcript; else mid += ' ' + e.results[i][0].transcript;
+      }
+      sessionFinal = fin; interim = mid;
+      handlers.onPartial(join(committed, sessionFinal, interim));
+    };
+    r.onerror = (e) => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return; // just a pause
+      fatal = (e.error === 'not-allowed' || e.error === 'service-not-allowed')
+        ? 'Please allow the microphone for PlanAhead (in your browser or phone settings), or type instead.'
+        : e.error === 'network' ? 'Voice needs the internet in this browser. You can type instead.'
+        : `Voice stopped (${e.error}). You can type instead.`;
+    };
+    r.onend = () => {
+      committed = join(committed, sessionFinal, interim);
+      sessionFinal = ''; interim = '';
+      if (!stopped && !fatal && Date.now() - startedAt < 5 * 60000) { try { begin(); } catch (_) { finish(); } }
+      else finish();
+    };
+    current = r;
+    r.start();
+  };
+  begin();
+  return () => { stopped = true; try { current && current.stop(); } catch (_) { finish(); } setTimeout(finish, 1500); };
+}
+
+async function loadTalkSlots(date) {
+  try { const plan = await api('GET', `/users/${currentUser.id}/plans/${date}`); return plan.slots || []; }
+  catch (_) { return []; }
+}
+
+function openTalk() {
+  stopSaying();
+  Object.assign(talk, { mode: 'idle', said: '', partial: '', actions: [], editing: null, result: '', error: '', typing: false });
+  document.getElementById('talkSheet').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  talk.slotsDate = VoiceReader.localDateStr(new Date());
+  loadTalkSlots(talk.slotsDate).then(s => { talk.slots = s; });
+  // Start straight away: the tap that opened Talk is what lets the phone use the microphone.
+  if (speechRecognitionCtor()) talkListen(); else renderTalk();
+}
+/** Stops listening and throws away what was heard (closing Talk, or switching to typing). */
+function talkCancelListen() {
+  talk.gen++;
+  if (talk.stop) { talk.stop(); talk.stop = null; }
+}
+function closeTalk() {
+  talkCancelListen();
+  stopSaying();
+  talk.mode = 'idle';
+  document.getElementById('talkSheet').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !document.getElementById('talkSheet').classList.contains('hidden')) closeTalk();
+});
+
+function talkListen() {
+  if (talk.mode === 'listening') { if (talk.stop) talk.stop(); talk.stop = null; talk.mode = 'busy'; renderTalk(); return; }
+  stopSaying();
+  talk.error = ''; talk.partial = '';
+  const gen = ++talk.gen;
+  const live = fn => (...args) => { if (gen === talk.gen) fn(...args); };
+  try {
+    talk.stop = startListening({
+      onPartial: t => { if (gen !== talk.gen) return; talk.partial = t; const el = document.getElementById('talkPartial'); if (el) el.textContent = t ? t + '…' : ''; },
+      onFinal: live(t => { talk.stop = null; talk.partial = ''; talkUnderstand(t); }),
+      onError: live(m => { talk.stop = null; talk.error = m; talk.mode = 'idle'; talk.typing = true; renderTalk(); }),
+      onEnd: live(() => { talk.stop = null; if (talk.mode === 'listening' || talk.mode === 'busy') { talk.mode = 'idle'; renderTalk(); } }),
+    });
+    talk.mode = 'listening';
+  } catch (e) {
+    talk.error = e.message; talk.mode = 'idle'; talk.typing = true;
+  }
+  renderTalk();
+}
+
+async function talkUnderstand(text) {
+  text = (text || '').trim();
+  if (!text) return;
+  talk.said = text;
+  talk.mode = 'busy';
+  renderTalk();
+  const today = VoiceReader.localDateStr(new Date());
+  if (talk.slotsDate !== today || !talk.slots.length) { talk.slots = await loadTalkSlots(today); talk.slotsDate = today; }
+  talk.actions = VoiceReader.parseTalk(text, { now: new Date(), slots: talk.slots });
+  talk.editing = null;
+  // Questions ("what's on tomorrow?") are answered straight away.
+  const spoken = [];
+  for (const a of talk.actions) {
+    if (a.kind !== 'ask') continue;
+    const slots = a.date === today ? talk.slots : await loadTalkSlots(a.date);
+    a.answer = VoiceReader.describePlan(slots, a, new Date());
+    spoken.push(a.answer);
+  }
+  talk.mode = 'review';
+  renderTalk();
+  if (spoken.length) sayAloud(spoken.join(' '));
+  else if (talk.actions.length) sayAloud(`I heard ${talk.actions.length === 1 ? 'one thing' : talk.actions.length + ' things'}. Check and save.`);
+}
+
+function talkIcon(a) {
+  if (a.kind === 'ask') return '💬';
+  if (a.kind === 'done') return '✅';
+  return a.type === 'meeting' ? '👥' : a.type === 'followup' ? '🔁' : '📝';
+}
+
+function talkItemHtml(a, i) {
+  const now = new Date();
+  if (talk.editing === i && a.kind === 'add') {
+    return `<div class="card">
+      <label>What is it?</label><input type="text" id="talkEdText" value="${escapeHtml(a.text)}">
+      <label>Kind</label>
+      <select id="talkEdType">${['task', 'meeting', 'followup'].map(t => `<option value="${t}" ${a.type === t ? 'selected' : ''}>${t === 'followup' ? 'Follow-up' : t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select>
+      <label>Date (leave empty for your Waiting list)</label><input type="date" id="talkEdDate" value="${a.date || ''}">
+      <div class="row">
+        <div><label>From</label><input type="time" id="talkEdFrom" value="${a.from || ''}"></div>
+        <div><label>To</label><input type="time" id="talkEdTo" value="${a.to || ''}"></div>
+      </div>
+      <div class="row">
+        <div><label>Priority</label><select id="talkEdPri">
+          <option value="2" ${a.priority === 2 ? 'selected' : ''}>Normal</option>
+          <option value="1" ${a.priority === 1 ? 'selected' : ''}>High</option>
+          <option value="3" ${a.priority === 3 ? 'selected' : ''}>Low</option></select></div>
+        <div style="display:flex;align-items:flex-end;padding-bottom:10px;">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--text);font-weight:500;">
+            <input type="checkbox" id="talkEdRepeat" style="width:auto;margin:0;" ${a.recurring ? 'checked' : ''}> Repeat daily</label></div>
+      </div>
+      <div class="row"><button onclick="talkSaveEdit(${i})">Done</button><button class="secondary" onclick="talk.editing=null;renderTalk()">Cancel</button></div>
+    </div>`;
+  }
+  let title, detail = '', warn = '';
+  if (a.kind === 'ask') {
+    return `<div class="card"><div class="talk-item"><div class="ic">💬</div><div class="meta">
+      <div class="talk-answer">${escapeHtml(a.answer || '')}</div></div>
+      <button class="icon-btn" onclick="sayAloud(talk.actions[${i}].answer)" aria-label="Read aloud">🔊</button>
+      <button class="icon-btn" onclick="talkRemove(${i})" aria-label="Remove">✕</button></div></div>`;
+  }
+  if (a.kind === 'done') {
+    if (a.slotId) { title = `Mark done: ${a.slotText}`; detail = "From today's plan"; }
+    else {
+      const open = talk.slots.filter(s => s.origin !== 'calendar' && s.status === 'scheduled');
+      title = `Mark done: ${a.text}`;
+      warn = open.length ? `I couldn't find this in today's plan. Pick it:` : `There's nothing open in today's plan to mark done.`;
+      if (open.length) warn += `<select style="margin:6px 0 0;" onchange="talkPickSlot(${i}, this.value)"><option value="">Choose…</option>${open.map(s => `<option value="${s.id}">${escapeHtml(s.text)} (${fmtTime12(s.start_time)})</option>`).join('')}</select>`;
+    }
+  } else {
+    title = a.text;
+    const tags = [a.type === 'followup' ? 'follow-up' : a.type];
+    if (a.priority === 1) tags.push('high priority');
+    if (a.priority === 3) tags.push('low priority');
+    if (a.recurring) tags.push('repeats daily');
+    detail = `${VoiceReader.showWhen(a, now)} · ${tags.join(' · ')}`;
+    const p = VoiceReader.problemWith(a, now);
+    if (p) warn = escapeHtml(p);
+  }
+  return `<div class="card" data-testid="talk-item-${i}"><div class="talk-item">
+    <div class="ic">${talkIcon(a)}</div>
+    <div class="meta"><div class="t">${escapeHtml(title)}</div>${detail ? `<div class="d">${escapeHtml(detail)}</div>` : ''}${warn ? `<div class="talk-warn">${warn}</div>` : ''}</div>
+    ${a.kind === 'add' ? `<button class="icon-btn" onclick="talk.editing=${i};renderTalk()" aria-label="Edit">✏️</button>` : ''}
+    <button class="icon-btn" onclick="talkRemove(${i})" aria-label="Remove">✕</button>
+  </div></div>`;
+}
+
+function talkTypeInstead() {
+  if (talk.partial) talk.said = talk.partial;
+  talkCancelListen();
+  talk.mode = 'idle'; talk.typing = true; talk.partial = '';
+  renderTalk();
+  const t = document.getElementById('talkText'); if (t) t.focus();
+}
+
+function talkPickSlot(i, id) {
+  const s = talk.slots.find(x => String(x.id) === String(id));
+  if (s) { talk.actions[i].slotId = s.id; talk.actions[i].slotText = s.text; }
+  renderTalk();
+}
+function talkRemove(i) { talk.actions.splice(i, 1); talk.editing = null; renderTalk(); }
+function talkSaveEdit(i) {
+  const a = talk.actions[i];
+  a.text = document.getElementById('talkEdText').value.trim();
+  a.type = document.getElementById('talkEdType').value;
+  a.date = document.getElementById('talkEdDate').value || null;
+  a.from = document.getElementById('talkEdFrom').value || null;
+  a.to = document.getElementById('talkEdTo').value || null;
+  a.priority = parseInt(document.getElementById('talkEdPri').value, 10);
+  a.recurring = document.getElementById('talkEdRepeat').checked ? 1 : 0;
+  if (a.from && a.to) a.duration_min = Math.max(5, timeToMinLocal(a.to) - timeToMinLocal(a.from));
+  if (a.from && !a.date) a.date = VoiceReader.localDateStr(new Date());
+  talk.editing = null;
+  renderTalk();
+}
+
+function talkSaveable() {
+  return talk.actions.filter(a => (a.kind === 'add') || (a.kind === 'done' && a.slotId));
+}
+
+async function talkSave() {
+  const now = new Date();
+  const todo = talkSaveable();
+  if (todo.some(a => VoiceReader.problemWith(a, now))) { talk.error = 'Fix or remove the items marked in red first.'; renderTalk(); return; }
+  talk.mode = 'busy'; talk.error = ''; renderTalk();
+  const lines = [];
+  let added = 0, done = 0;
+  for (const a of todo) {
+    try {
+      if (a.kind === 'add') {
+        const r = await api('POST', `/users/${currentUser.id}/inbox`, {
+          text: a.text, type: a.type, duration_min: a.duration_min || 30, priority: a.priority,
+          scheduled_for: a.date, preferred_time: a.from, recurring: a.recurring, source: 'voice',
+        });
+        added++;
+        if (r.placedSlot) lines.push(`📅 ${a.text}: ${VoiceReader.showDate(a.date, now)} at ${fmtTime12(r.placedSlot.start_time)}.`);
+        else if (a.date) lines.push(`📅 ${a.text}: no free time on ${VoiceReader.showDate(a.date, now)} yet, so it's waiting and will be placed automatically.`);
+        else lines.push(`📝 ${a.text}: added to your Waiting list.`);
+      } else {
+        await api('POST', `/slots/${a.slotId}/outcome`, { outcome: 'done', comment: null });
+        done++;
+        lines.push(`✅ ${a.slotText}: marked done.`);
+      }
+      a.saved = true;
+    } catch (e) {
+      talk.actions = talk.actions.filter(x => !x.saved);
+      talk.error = `Couldn't save "${a.text || a.slotText}": ${e.message}. ${lines.length ? 'The ones before it were saved. ' : ''}Nothing else was lost. Try again.`;
+      talk.mode = 'review';
+      renderTalk();
+      return;
+    }
+  }
+  const head = [added ? `Added ${added === 1 ? 'one thing' : added + ' things'}` : '', done ? `marked ${done === 1 ? 'one thing' : done + ' things'} done` : '']
+    .filter(Boolean).join(' and ');
+  talk.result = (head ? head.charAt(0).toUpperCase() + head.slice(1) + '.\n\n' : '') + lines.join('\n');
+  talk.actions = [];
+  talk.mode = 'result';
+  talk.slots = await loadTalkSlots(VoiceReader.localDateStr(new Date()));
+  renderTalk();
+  sayAloud(talk.result.replace(/\n+/g, ' '));
+  refreshActiveTab();
+}
+
+function refreshActiveTab() {
+  const active = document.querySelector('nav button.active');
+  if (active) showTab(active.dataset.tab);
+}
+
+function renderTalk() {
+  const el = document.getElementById('talkBody');
+  const canVoice = !!speechRecognitionCtor();
+  const speakToggle = `<label class="talk-speak"><input type="checkbox" ${talkSpeakOn() ? 'checked' : ''} onchange="localStorage.setItem(TALK_SPEAK_KEY, this.checked ? '1' : '0'); if (!this.checked) stopSaying();"> 🔊 Read answers aloud</label>`;
+  const errorHtml = talk.error ? `<div class="msg-box error">${escapeHtml(talk.error)}</div>` : '';
+
+  if (talk.mode === 'result') {
+    el.innerHTML = `
+      <div class="card talk-result" data-testid="talk-result">${escapeHtml(talk.result)}</div>
+      ${talk.said ? `<p class="talk-said">You said: "${escapeHtml(talk.said)}"</p>` : ''}
+      <button class="full" onclick="openTalk()">🎙️ Say something else</button>
+      <button class="secondary full" style="margin-top:8px;" onclick="closeTalk()">Done</button>
+      ${speakToggle}`;
+    return;
+  }
+
+  if (talk.mode === 'review') {
+    const saveable = talkSaveable();
+    el.innerHTML = `
+      <div class="card"><div class="talk-said">You said: "${escapeHtml(talk.said)}"</div></div>
+      <h2 style="font-size:13px;color:var(--muted);margin:4px 0 10px;">What I heard</h2>
+      ${talk.actions.length ? talk.actions.map(talkItemHtml).join('') : `<div class="card empty">I couldn't find anything to add. Try saying what it is and when, like "Call the bank tomorrow at 10".</div>`}
+      <p class="talk-foot">Understood on this ${isMobileUa() ? 'phone' : 'computer'} by PlanAhead's built-in reader. Check it, then save.</p>
+      ${errorHtml}
+      ${saveable.length ? `<button class="full" id="talkSaveBtn" onclick="talkSave()">Save ${saveable.length === 1 ? '' : saveable.length + ' '}${saveable.length === 1 ? 'it' : 'things'}</button>` : `<button class="full" onclick="closeTalk()">Done</button>`}
+      <button class="secondary full" style="margin-top:8px;" onclick="talk.mode='idle';talk.typing=true;talk.error='';renderTalk()">Change what I said</button>
+      <button class="secondary full" style="margin-top:8px;" onclick="talk.mode='idle';talk.said='';talk.error='';talkListen()">🎙️ Say it again</button>
+      ${speakToggle}`;
+    return;
+  }
+
+  const listening = talk.mode === 'listening';
+  const busy = talk.mode === 'busy';
+  el.innerHTML = `
+    <div class="talk-title">What would you like to plan?</div>
+    <div class="talk-eg">Try: "Call the bank tomorrow at 10 and meeting with Ravi on Friday from 3 to 4 pm"<br>
+      "I finished the gym" · "What's on tomorrow?" · "What's next?"</div>
+    ${canVoice ? `
+      <button class="talk-mic ${listening ? 'listening' : ''}" id="talkMicBtn" onclick="talkListen()" aria-label="${listening ? 'Stop listening' : 'Tap and talk'}" ${busy ? 'disabled' : ''}>${listening ? '■' : '🎙️'}</button>
+      <div class="talk-status">${busy ? 'Understanding…' : listening ? 'Listening. Take your time, and tap ■ when you finish.' : 'Tap and talk'}</div>
+      <div class="talk-partial" id="talkPartial">${talk.partial ? escapeHtml(talk.partial) + '…' : ''}</div>`
+    : `<div class="msg-box info">Voice isn't available in this browser. Type below, or tap the 🎤 on your phone's keyboard to dictate.</div>`}
+    ${errorHtml}
+    ${(talk.typing || !canVoice) ? `
+      <textarea id="talkText" rows="3" placeholder="Type what you want to plan">${escapeHtml(talk.said)}</textarea>
+      <button class="full" id="talkContinueBtn" onclick="talkUnderstand(document.getElementById('talkText').value)">Continue</button>`
+    : `<button class="secondary full" style="margin-top:14px;" onclick="talkTypeInstead()" ${busy ? 'disabled' : ''}>⌨️ Type instead</button>`}
+    ${speakToggle}`;
 }
 
 /* ---------- settings ---------- */

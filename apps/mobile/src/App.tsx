@@ -8,6 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import { PowerSyncDatabase } from '@powersync/react-native';
 import { AppSchema, colors, PlanAheadApp, type PlatformServices } from '@planahead/core';
+import { makePhoneAi, phoneSpeech } from './phoneVoice';
 
 // Phone versions of the few platform pieces. Every screen is shared with the browser app.
 
@@ -64,6 +65,8 @@ function makeServices(): PlatformServices {
       dbs.set(userId, db);
       return db;
     },
+    speech: phoneSpeech,
+    ai: makePhoneAi(),
     phone: {
       call(n) { Linking.openURL(`tel:${n}`); },
       openUrl(u) { Linking.openURL(u); },

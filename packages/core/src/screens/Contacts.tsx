@@ -6,7 +6,7 @@ import { niceDate } from '../logic/dates';
 import { allContactsVCard, contactVCard, vcfFileName, whatsappNumber } from '../logic/contacts';
 import { time12 } from '../logic/engine';
 import { colors } from '../theme';
-import { FollowUpPrompt } from '../ui/forms';
+import { FollowUpPrompt, VoiceField } from '../ui/forms';
 import { Badge, Button, Card, Field, Row, SectionTitle, StatusBadge, T } from '../ui/kit';
 import { ContactForm } from './ContactForm';
 
@@ -34,7 +34,7 @@ export function Contacts() {
         {adding ? <ContactForm /> : null}
       </Card>
       <Card>
-        <Field placeholder="Search by name, company, phone or email…" value={q} onChangeText={setQ} testID="contact-filter" />
+        <VoiceField placeholder="Search by name, company, phone or email…" value={q} onChangeText={setQ} testID="contact-filter" />
         {list.error ? <T small style={{ color: colors.bad }}>{list.error}</T> : null}
         {list.data?.length === 0 ? <T small mut>{q ? 'No matches.' : 'No one yet. Add a contact here or with Contact on the Create tab.'}</T> : null}
         {list.data?.map((c) => <ContactRow key={c.id} c={c} />)}

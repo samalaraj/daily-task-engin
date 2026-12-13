@@ -5,3 +5,5 @@ deploy/.env
 deploy/backups/
 server/api/bin/
 server/api/obj/
+deploy/models/*
+!deploy/models/.gitkeep

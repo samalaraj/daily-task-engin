@@ -44,6 +44,24 @@ How it fits together:
   day offline end up with one plan, not two. Edits to the same row on two devices: the last one
   to reach the server wins.
 
+## Talk and the Light AI (voice)
+
+The 🎙️ button on every screen opens **Talk**: say (or type) tasks, meetings, follow-ups, contacts,
+"I finished …" or "What's on tomorrow?". PlanAhead shows what it heard, you check and fix it, then it
+saves through the same API as the screens (`source: "voice"`). Every text box also has a 🎤.
+
+- Speech to text: Web Speech API in the browser (`apps/web/src/webSpeech.ts`),
+  expo-speech-recognition and expo-speech on phones (`apps/mobile/src/phoneVoice.ts`).
+- Understanding happens on the device, as in SamalaCare. `packages/core/src/logic/interpret.ts` asks
+  the **Light AI** (Gemma 3 1B: MediaPipe on WebGPU in the browser, `apps/web/src/webAi.ts`;
+  LiteRT-LM on phones, `apps/mobile/modules/planahead-ai`) when it is downloaded, and checks its answer
+  against the built-in reader (`logic/voice.ts`). If the AI is slow, unsure or disagrees on a time,
+  date, phone number or email that was clearly said, the reader's answer is used.
+- The model files are served by Caddy from `deploy/models` at `/models/` (see Part 8b of the
+  deployment guide). No API key is needed.
+- Tests: `npm test` (reader and AI routing) and `node apps/web/tests/talk.e2e.mjs` after
+  `npm run web:build` (Talk, contacts by voice and the field mics in a real browser, with faked speech).
+
 ## Guides
 
 - [Deployment guide](docs/DEPLOYMENT_GUIDE.md): the server, the Android app and the iPhone app.
